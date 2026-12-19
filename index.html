@@ -117,6 +117,7 @@ textarea{width:100%;min-height:180px;font:14px/1.5 ui-monospace,Menlo,monospace;
   </div>
   <div class="paper"><div id="sheet"></div></div>
   <div class="meta" id="meta"></div>
+  <div class="sample" id="ver" style="float:right">Version 7</div>
   <div class="sample" id="samplenote">Showing the sample: a short synthesized tune with chords, transcribed by the same steps as your recordings.</div>
   <details>
    <summary>Edit the notation (ABC text)</summary>
@@ -872,7 +873,7 @@ function drawTrack(){
  for(const o of ns){const n=ns.filter(p=>Math.abs(p.t-o.t)<0.04).length;g.fillStyle=act.has(o.m)&&ph&&o.t<=ph.now().t&&o.end>ph.now().t?'#ffffff':n>=3?'#f2c14e':'#e0283f';
   const x=X(o.t);g.fillRect(x,Y(o.m)+1,Math.max(3,X(o.end)-x),ROW-2)}
  g.fillStyle='#f2c14e';for(const [t,m] of pts){const y=Y(Math.round(m));g.fillRect(X(t)-1,y+ROW/2-1.5,2.5,3)}
- if(live.length)for(const [t,ms] of livePoly)for(const m of ms){g.fillStyle=ms.length>=3?'#f2c14e':'#e0283f';g.fillRect(X(Math.max(0,t-0.7)),Y(m)+1,Math.max(3,X(t)-X(Math.max(0,t-0.7))),ROW-2)}
+ if(live.length)livePoly.forEach(([t,ms],i)=>{const tp=i&&t-livePoly[i-1][0]<1?livePoly[i-1][0]:Math.max(0,t-0.4);for(const m of ms){g.fillStyle=ms.length>=3?'#f2c14e':'#e0283f';g.fillRect(X(tp),Y(m)+1,Math.max(3,X(t)-X(tp)),ROW-2)}})
  // keyboard
  for(let m=LO;m<=HI;m++){if(isBlack(m))continue;g.fillStyle=act.has(m)?'#ff9aa6':'#eef0f3';g.fillRect(0,Y(m),KW,ROW)}
  for(let m=LO;m<=HI;m++){const pc=m%12;if(!isBlack(m)&&(pc===0||pc===5)){g.fillStyle='#9aa0ab';g.fillRect(0,Y(m)+ROW-1,KW,1)}}
@@ -936,16 +937,17 @@ let polyAt=-9,livePoly=[];
 async function livePolyStep(m){
  const r=rec;if(!r||r.busy)return;r.busy=true;
  try{
-  const want=Math.floor(r.rate*2),buf=new Float32Array(want);let o=want;
+  const want=Math.floor(r.rate*1.6),buf=new Float32Array(want);let o=want;
   for(let i=r.chunks.length-1;i>=0&&o>0;i--){const c=r.chunks[i],n=Math.min(o,c.length);buf.set(c.subarray(c.length-n),o-n);o-=n}
   const ratio=r.rate/22050,len=Math.floor(want/ratio),x=new Float32Array(len);
   for(let i=0;i<len;i++){const p=i*ratio,k=Math.floor(p),f=p-k;x[i]=buf[k]*(1-f)+(buf[k+1]||0)*f}
   const tNow=r.ac.currentTime-r.t0,fr=[],on=[],co=[];
   await m.evaluateModel(x,(a,b,c)=>{fr.push(...a);on.push(...b);co.push(...c)},()=>{});
   if(!rec)return;
-  const L=BasicPitchLib,ev=L.noteFramesToTime(L.outputToNotesPoly(fr,on,0.4,0.28,4)),win=len/22050;
-  const mx=Math.max(0,...ev.map(n=>n.amplitude));
-  const amp={};ev.filter(n=>n.startTimeSeconds+n.durationSeconds>win-0.35&&n.amplitude>=mx*0.45).forEach(n=>{amp[n.pitchMidi]=Math.max(amp[n.pitchMidi]||0,n.amplitude)});
+  // what is sounding right now: average the model's note activations over the last ~0.1 s
+  const N=fr.length,av=new Array(88).fill(0);let cnt=0;
+  for(let k=Math.max(0,N-11);k<N-2;k++){cnt++;for(let b=0;b<88;b++)av[b]+=fr[k][b]}
+  const amp={};if(cnt){const mx=Math.max(...av)/cnt;for(let b=0;b<88;b++){const v=av[b]/cnt;if(v>=0.3&&v>=mx*0.35)amp[b+21]=v}}
   const all=Object.keys(amp).map(Number).sort((a,b)=>a-b);
   // drop faint overtones of lower notes
   const ms=all.filter(p=>!all.some(q=>[12,19,24,28,31].includes(p-q)&&amp[p]<0.7*amp[q]));
@@ -965,7 +967,7 @@ async function startRec(){
  const src0=ac.createMediaStreamSource(stream),src=ac.createBiquadFilter();src.type='highpass';src.frequency.value=60;src0.connect(src);const sp=ac.createScriptProcessor(4096,1,1),mute=ac.createGain();mute.gain.value=0;
  const chunks=[],step=Math.max(1,Math.round(ac.sampleRate/SR)),srL=ac.sampleRate/step,t0=ac.currentTime;
  const lb=new Float32Array(W+TMAX+8);let floor=0.003;polyAt=-9;livePoly=[];
- if($('mode').value==='poly'){getModel().then(m=>{if(rec){rec.poly=true;rec.timer=setInterval(()=>livePolyStep(m),700)}$('status').textContent='Recording. Play, then press Stop.'}).catch(()=>{})}
+ {getModel().then(m=>{if(rec){rec.poly=true;rec.timer=setInterval(()=>livePolyStep(m),350)}$('status').textContent='Recording. Play, then press Stop.'}).catch(()=>{})}
  sp.onaudioprocess=ev=>{
   const d=ev.inputBuffer.getChannelData(0);chunks.push(new Float32Array(d));
   const need=(W+TMAX)*step;
@@ -1056,6 +1058,6 @@ loadDemo();
 }
 </script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('#bpm,#auto,#meter,#staff,#grid,#sens').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
-<script>if("serviceWorker"in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{})</script>
+<script>if("serviceWorker"in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(r=>r.update()).catch(()=>{});let rl=0;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!rl&&!document.querySelector(".rec.on")){rl=1;location.reload()}})</script>
 </body>
 </html>
