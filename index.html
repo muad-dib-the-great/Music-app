@@ -35,6 +35,12 @@ header p{margin:0;color:#b9bec9;max-width:62ch}
 .readout{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
 #note{font:800 clamp(44px,7vw,72px)/1 Alegreya,Georgia,serif;color:var(--gold);min-width:2.2ch}
 #cents{color:#b9bec9;font-variant-numeric:tabular-nums}
+#tmeter{position:relative;height:14px;max-width:360px;border-radius:7px;background:linear-gradient(90deg,#3a1d22,#22262e 40%,#1d3a2a 50%,#22262e 60%,#3a1d22);visibility:hidden}
+#tmeter.on{visibility:visible}
+#tmeter b{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#8d94a3}
+#tmeter i{position:absolute;top:1px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#f2c14e;left:50%;transition:left .08s}
+#tmeter.ok i{background:#3ddc84}
+@media (prefers-reduced-motion:reduce){#tmeter i{transition:none}}
 #status{color:#dfe2e8}
 button,.btn,select,input{font:inherit;font-size:16px}
 .btn,button.b{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
@@ -93,6 +99,7 @@ input[type=text]{min-height:44px;border-radius:10px;border:1px solid var(--line)
    <button class="rec" id="rec" aria-label="Start recording">Record</button>
    <div class="side">
     <div class="readout"><span id="note">–</span><span id="cents">Waiting for sound</span></div>
+    <div id="tmeter" aria-hidden="true"><b></b><i></i></div>
     <div class="row">
      <label class="btn" for="file">Upload a recording<input type="file" id="file" accept="audio/*,video/*"></label>
      <label class="btn" for="cap" id="capl" hidden>Record with phone<input type="file" id="cap" accept="audio/*" capture></label>
@@ -143,7 +150,7 @@ input[type=text]{min-height:44px;border-radius:10px;border:1px solid var(--line)
   </div>
   <div class="paper"><div id="sheet"></div></div>
   <div class="meta" id="meta"></div>
-  <div class="sample" id="ver" style="float:right">Version 8</div>
+  <div class="sample" id="ver" style="float:right">Version 9</div>
   <div class="sample" id="samplenote">Showing the sample: a short synthesized tune with chords, transcribed by the same steps as your recordings.</div>
   <details>
    <summary>Edit the notation (ABC text)</summary>
@@ -977,6 +984,25 @@ $('file').addEventListener('change',onFile);$('cap').addEventListener('change',o
 
 let rec=null;
 let polyAt=-9,livePoly=[];
+// sharpen a rough pitch by searching the full-quality signal close to its period
+function refinePitch(x,sr,f){
+ const T=sr/f,lo=Math.max(2,Math.floor(T*0.97)),hi=Math.ceil(T*1.03),Wn=Math.min(2048,x.length-hi-2);
+ if(Wn<256)return f;
+ let best=-1,bv=Infinity;const dv={};
+ for(let t=lo-1;t<=hi+1;t++){let d=0;for(let j=0;j<Wn;j++){const v=x[j]-x[j+t];d+=v*v}dv[t]=d;if(t>=lo&&t<=hi&&d<bv){bv=d;best=t}}
+ const a=dv[best-1],b=dv[best],c=dv[best+1],den=a-2*b+c;
+ return sr/(den>0?best+0.5*(a-c)/den:best);
+}
+let pHist=[];
+function showPitch(f){
+ const m=midiOf(f),rm=Math.round(m);
+ if(pHist.length&&pHist[pHist.length-1][0]!==rm)pHist=[];
+ pHist.push([rm,m]);pHist=pHist.slice(-5);
+ const c=(median(pHist.map(p=>p[1]))-rm)*100;
+ $('note').textContent=nameOf(rm);
+ $('cents').textContent=(c>=0?'+':'−')+Math.abs(c).toFixed(1)+' cents · '+(440*2**((rm+c/100-69)/12)).toFixed(2)+' Hz';
+ const mt=$('tmeter');mt.classList.add('on');mt.classList.toggle('ok',Math.abs(c)<2);mt.querySelector('i').style.left=(50+Math.max(-50,Math.min(50,c)))+'%';
+}
 // every 0.7 s, run the chord model on the last 2 seconds so all the notes of a chord show while you play
 async function livePolyStep(m){
  const r=rec;if(!r||r.busy)return;r.busy=true;
@@ -995,8 +1021,8 @@ async function livePolyStep(m){
   const all=Object.keys(amp).map(Number).sort((a,b)=>a-b);
   // drop faint overtones of lower notes
   const ms=all.filter(p=>!all.some(q=>[12,19,24,28,31].includes(p-q)&&amp[p]<0.7*amp[q]));
-  if(!ms.length){$('note').textContent='–';$('cents').textContent='Listening…'}
-  if(ms.length){polyAt=tNow;livePoly.push([tNow,ms]);
+  if(ms.length){polyAt=tNow;livePoly.push([tNow,ms])}
+  if(ms.length>=2){r.chordAt=tNow;$('tmeter').classList.remove('on');
    $('note').textContent=ms.length>=3?(chordName(ms,0)||nameOf(ms[0])):ms.map(nameOf).join(' ');
    $('cents').textContent=ms.length>1?ms.map(nameOf).join(' · '):''}
  }catch(e){}finally{r.busy=false}
@@ -1031,9 +1057,9 @@ async function startRec(){
   if(d.length>=need){for(let i=0;i<W+TMAX;i++){let s=0;for(let k=0;k<step;k++)s+=d[d.length-need+i*step+k];lb[i]=s/step}
    const r=yin(lb,0,srL),t=ac.currentTime-t0;
    floor=r.rms<floor?r.rms*0.3+floor*0.7:floor*1.002;
-   const showY=!(rec&&rec.poly);
-   if(r.f>50&&r.ap<0.2&&r.rms>Math.max(0.008,floor*4)){const m=midiOf(r.f),rm=Math.round(m);if(showY){$('note').textContent=nameOf(rm);const c=Math.round((m-rm)*100);$('cents').textContent=(c>0?'+':'')+c+' cents'}if(showY)live.push([t,m]);else live.push([t,NaN]);if(live.length%15===1)scrollRoll()}
-   else{if(showY)$('cents').textContent='Listening…';live.push([t,NaN])}
+   const showY=!(rec&&rec.poly)||t-(rec.chordAt||-9)>0.8;
+   if(r.f>50&&r.ap<0.2&&r.rms>Math.max(0.008,floor*4)){const ff=refinePitch(d,ac.sampleRate,r.f),m=midiOf(ff);if(showY)showPitch(ff);if(showY)live.push([t,m]);else live.push([t,NaN]);if(live.length%15===1)scrollRoll()}
+   else{pHist=[];$('tmeter').classList.remove('on');if(showY){$('cents').textContent='Listening…'}live.push([t,NaN])}
    drawTrack();
   }
  };
@@ -1047,7 +1073,7 @@ async function startRec(){
 async function stopRec(){
  const r=rec;rec=null;clearInterval(r.timer);clearInterval(r.metro);r.sp.disconnect();r.src.disconnect();r.stream.getTracks().forEach(t=>t.stop());
  $('rec').classList.remove('on');$('rec').textContent='Record';$('rec').setAttribute('aria-label','Start recording');
- $('note').textContent='–';$('cents').textContent='Waiting for sound';
+ $('note').textContent='–';$('cents').textContent='Waiting for sound';$('tmeter').classList.remove('on');
  const len=r.chunks.reduce((s,c)=>s+c.length,0);if(len<r.rate*0.5){$('status').textContent='That was too short. Try again.';live=[];drawTrack();return}
  const buf=getCtx().createBuffer(1,len,r.rate),ch=buf.getChannelData(0);let o=0;for(const c of r.chunks){ch.set(c,o);o+=c.length}
  await process(buf,'your recording',false,r.clicks?{t0:r.gridT0,clicks:r.clicks}:null);
