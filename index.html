@@ -752,7 +752,10 @@ async function getModel(){
  $('status').textContent='Loading the chord model (about 2 MB, first time only)…';
  if(!window.tf)await loadScript(TF_URL);
  try{if(!(await tf.setBackend('webgl')))await tf.setBackend('cpu')}catch(e){await tf.setBackend('cpu')}
- const m=new BasicPitchLib.BasicPitch(MODEL_URL);await m.model;model=m;return m;
+ let src=MODEL_URL;
+ if(window.MODEL_JS){await loadScript(window.MODEL_JS);const j=window.BP_MODEL.json,raw=atob(window.BP_MODEL.w),u=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)u[i]=raw.charCodeAt(i);
+  src=tf.loadGraphModel(tf.io.fromMemory({modelTopology:j.modelTopology,format:j.format,generatedBy:j.generatedBy,convertedBy:j.convertedBy,signature:j.signature,userDefinedMetadata:j.userDefinedMetadata,weightSpecs:j.weightsManifest[0].weights,weightData:u.buffer}))}
+ const m=new BasicPitchLib.BasicPitch(src);await m.model;model=m;return m;
 }
 async function to22k(buf){
  const off=new OfflineAudioContext(1,Math.max(1,Math.ceil(buf.duration*22050)),22050);
