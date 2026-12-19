@@ -3,173 +3,199 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Play to sheet music</title>
-<meta name="claude:search" content="A music transcription app that listens to melodies and chords played on piano, guitar, voice or any instrument and writes them out as sheet music. Record with the microphone or upload a recording, then adjust tempo, time signature and staff, play the result back, and copy or save the notation. It looks like an instrument panel with a live pitch display above a white page of engraved staff notation. Also called audio to sheet music, melody transcriber, or pitch-to-notes converter.">
+<title>Ooo, write that down</title>
+<meta name="claude:search" content="Ooo, write that down is a music transcription app that listens to melodies and chords played on piano, guitar, voice or any instrument and writes them out as sheet music. Record with the microphone or upload a recording, then adjust tempo, key and staff, play it back in the instrument's sound, and save it as an image or MIDI. It looks like a dark instrument panel with a big red record button and gold note readout above a white page of staff notation. Also called audio to sheet music, chord transcriber or music dictation.">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#14161b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Sheet music">
+<meta name="apple-mobile-web-app-title" content="Ooo">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Caveat+Brush&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#17191e);--ink:light-dark(#15171c,#eceef2);--mute:light-dark(#5b6170,#a3a9b6);--line:light-dark(#dfe2e8,#2e323b);--panel:#14161b;--panel2:#1f232b;--red:#e0283f;--gold:#f2c14e;--field:light-dark(#f3f4f7,#22262e)}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#17191e);--ink:light-dark(#15171c,#eceef2);--mute:light-dark(#5b6170,#a3a9b6);--line:light-dark(#dfe2e8,#2e323b);--hero:#14161b;--heroink:#f4f5f7;--heromute:#b9bec9;--card:light-dark(#ffffff,#1d2026);--field:light-dark(#f3f4f7,#22262e);--red:#e0283f;--yel:#f2c14e;--pri:#e0283f;--prink:#ffffff}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
-.band{padding-block:clamp(22px,3.5vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
-.wrap{max-width:1240px;margin:0 auto}
-header{background:var(--panel);color:#f4f5f7}
-h1{font:800 clamp(32px,5vw,50px)/1.05 Alegreya,Georgia,serif;margin:0 0 6px}
-header p{margin:0;color:#b9bec9;max-width:62ch}
-.deck{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(16px,3vw,36px);align-items:center;margin-top:24px}
-.rec{width:96px;height:96px;border-radius:50%;border:4px solid #3a3f4a;background:var(--red);color:#fff;font:600 15px Inter,sans-serif;cursor:pointer;box-shadow:0 0 0 6px #22262e inset}
-.rec.on{animation:pulse 1.2s infinite;border-color:#fff}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "DM Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(18px,3vw,40px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+header{background:var(--hero);color:var(--heroink)}
+.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font:400 clamp(38px,6.5vw,64px)/1 "Caveat Brush","Comic Sans MS",cursive;margin:0;letter-spacing:.5px}
+.tag{margin:4px 0 0;color:var(--heromute);max-width:58ch}
+.stage{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(18px,4vw,44px);align-items:center;margin-top:clamp(16px,3vw,28px)}
+@media(max-width:620px){.stage{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center}.stage .row{justify-content:center}#tmeter{margin-inline:auto}}
+.rec{width:128px;height:128px;border-radius:50%;border:5px solid #3a3f4a;background:var(--red);color:#fff;font:700 18px "DM Sans",sans-serif;cursor:pointer;box-shadow:0 0 0 7px #22262e inset;transition:transform .08s}
+.rec:active{transform:translateY(3px)}
+.rec.on{animation:pulse 1.1s infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 14px #22262e inset}}
-@media (prefers-reduced-motion:reduce){.rec.on{animation:none}}
-.side{display:flex;flex-direction:column;gap:12px}
-.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.rec.on{border-color:#fff}
+@media (prefers-reduced-motion:reduce){.rec.on{animation:none}.rec{transition:none}}
+.side{display:flex;flex-direction:column;gap:10px;width:100%}
 .readout{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
-#note{font:800 clamp(44px,7vw,72px)/1 Alegreya,Georgia,serif;color:var(--gold);min-width:2.2ch}
-#cents{color:#b9bec9;font-variant-numeric:tabular-nums}
-#tmeter{position:relative;height:14px;max-width:360px;border-radius:7px;background:linear-gradient(90deg,#3a1d22,#22262e 40%,#1d3a2a 50%,#22262e 60%,#3a1d22);visibility:hidden}
+@media(max-width:620px){.readout{justify-content:center}}
+#note{font:400 clamp(56px,9vw,88px)/.9 "Caveat Brush","Comic Sans MS",cursive;min-width:2ch;color:var(--yel)}
+#cents{color:var(--heromute);font-variant-numeric:tabular-nums}
+#status{font-weight:500}
+#tmeter{position:relative;height:14px;width:100%;max-width:380px;border-radius:7px;background:linear-gradient(90deg,#3a1d22,#22262e 40%,#1d3a2a 50%,#22262e 60%,#3a1d22);visibility:hidden}
 #tmeter.on{visibility:visible}
 #tmeter b{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#8d94a3}
-#tmeter i{position:absolute;top:1px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#f2c14e;left:50%;transition:left .08s}
+#tmeter i{position:absolute;top:1px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--yel);left:50%;transition:left .08s}
 #tmeter.ok i{background:#3ddc84}
 @media (prefers-reduced-motion:reduce){#tmeter i{transition:none}}
-#status{color:#dfe2e8}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.opts{gap:10px 16px;align-items:end}
 button,.btn,select,input{font:inherit;font-size:16px}
-.btn,button.b{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
-header .btn{background:var(--panel2);border-color:#3a3f4a;color:#f4f5f7}
-button:focus-visible,.btn:focus-within,select:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-[hidden]{display:none!important}
+.b,.btn{min-height:44px;padding:0 18px;border-radius:999px;border:2px solid currentColor;background:transparent;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:8px;font-weight:500}
+.b.pri{background:var(--pri);color:var(--prink);border-color:var(--pri)}
+main .b{border-color:var(--line);background:var(--field)}
+main .b.pri{border-color:var(--pri);background:var(--pri)}
+button:disabled{opacity:.6}
+button:focus-visible,.btn:focus-within,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
-.trackbox{margin-top:22px;background:var(--panel2);border-radius:12px;padding:8px;position:relative}
-#rollwrap{height:300px;overflow-y:auto;border-radius:8px;overscroll-behavior:contain}
+[hidden]{display:none!important}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500;color:var(--mute)}
+header label.f{color:var(--heromute)}
+select,input[type=number],input[type=text]{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--ink);padding:0 12px}
+header select{background:#1f232b;border-color:#3a3f4a;color:var(--heroink)}
+header .b,header .btn{background:#1f232b;border-color:#3a3f4a;color:#f4f5f7}
+input[type=number]{width:96px}input[type=text]{width:220px}
+input[type=range]{width:160px;min-height:44px;accent-color:var(--red)}
+.chk{display:flex;align-items:center;gap:8px;font-size:15px;min-height:44px}
+.chk input{width:20px;height:20px;accent-color:var(--red)}
+#prog{height:5px;background:var(--red);width:0;transition:width .1s;border-radius:3px}
+#msg{display:none;margin-top:16px;padding:14px 16px;border-radius:14px;background:#3a1d22;color:#ffdfe3;max-width:70ch}
+#msg.show{display:block}
+.trackbox{margin-top:clamp(18px,3vw,28px);background:#1f232b;color:#c9ced8;border-radius:18px;padding:10px;box-shadow:0 10px 30px -18px #0008}
+#rollwrap{height:300px;overflow-y:auto;border-radius:10px;overscroll-behavior:contain}
 #track{display:block;width:100%}
 #chordstrip{position:relative;height:30px;margin:2px 0 6px}
-#chordstrip span{position:absolute;top:4px;transform:translateX(-2px);font:700 15px Alegreya,Georgia,serif;color:#f2c14e;white-space:nowrap}
-.tl{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:#8d94a3;padding:2px 6px 0}.tl i{font-style:normal;color:#f2c14e}.tl b{font-weight:400;color:#e0283f}
-main .tools{display:flex;flex-wrap:wrap;gap:14px 20px;align-items:end;padding-bottom:18px;border-bottom:1px solid var(--line)}
-label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
-select,input[type=number]{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--ink);padding:0 10px}
-input[type=number]{width:96px}
-input[type=range]{width:150px;min-height:44px;accent-color:var(--red)}
-.chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--ink);min-height:44px}
-.chk input{width:20px;height:20px;accent-color:var(--red)}
-.acts{display:flex;flex-wrap:wrap;gap:10px;margin-left:auto}
-.paper{background:#fff;color:#111;border-radius:6px;margin-top:22px;padding:clamp(10px,2.5vw,28px);box-shadow:0 1px 0 var(--line),0 10px 30px -18px #0005}
+#chordstrip span{position:absolute;top:2px;transform:translateX(-2px);font:400 22px "Caveat Brush",cursive;color:#f2c14e;white-space:nowrap}
+.tl{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:#8e95a3;padding:2px 6px 0}.tl i{font-style:normal;color:#f2c14e}.tl b{font-weight:400;color:#e0283f}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.bar .row{gap:8px}
+.page{background:#fff;color:#111;border-radius:16px;margin-top:16px;padding:clamp(10px,2.5vw,30px);border:1px solid var(--line);box-shadow:0 18px 40px -28px #0006}
 #sheet{min-height:160px}
-.meta{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:16px;color:var(--mute);font-size:15px}
-.meta b{color:var(--ink);font-weight:600}
-.sample{font-size:13px;color:var(--mute);margin-top:6px}
-#msg{display:none;margin-top:18px;padding:14px 16px;border-radius:10px;background:#3a1d22;color:#ffdfe3;max-width:70ch}
-#msg.show{display:block}
-details{margin-top:26px}
-summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
-textarea{width:100%;min-height:180px;font:14px/1.5 ui-monospace,Menlo,monospace;background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px}
-.tips{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px 28px;margin-top:30px;padding-top:22px;border-top:1px solid var(--line)}
-.tips h3{font:700 19px/1.2 Alegreya,Georgia,serif;margin:0 0 4px}
-.tips p{margin:0;color:var(--mute);font-size:15px}
-header select,header .opts label.f{color:#b9bec9}
-header select{background:#1f232b;color:#f4f5f7;border-color:#3a3f4a}
-header .chk{color:#dfe2e8}
-input[type=text]{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--ink);padding:0 10px;width:200px}
 #sheet .hl{fill:#e0283f;stroke:#e0283f}
-#lib{margin-top:30px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:14px;color:var(--mute);font-size:15px}
+.meta b{color:var(--ink);font-weight:700}
+.sample{font-size:13px;color:var(--mute);margin:6px 0 0}
+details.panel{margin-top:22px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
+details.panel>summary{cursor:pointer;font-weight:700;min-height:52px;display:flex;align-items:center;padding:0 18px;list-style:none}
+details.panel>summary::after{content:"+";margin-left:auto;font-size:22px;color:var(--mute)}
+details.panel[open]>summary::after{content:"–"}
+.pbody{padding:0 18px 18px}
+.grid{display:flex;flex-wrap:wrap;gap:14px 18px;align-items:end}
+textarea{width:100%;min-height:180px;font:14px/1.5 ui-monospace,Menlo,monospace;background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px}
+h2{font:400 34px/1 "Caveat Brush",cursive;margin:0}
+#lib{margin-top:34px}
 .libhead{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
-#lib h2{font:700 26px/1.1 Alegreya,Georgia,serif;margin:0}
-#liblist{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:8px}
-#liblist li{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
-#liblist li span{flex:1 1 200px}
-#liblist li small{color:var(--mute);display:block}
-#prog{height:4px;background:var(--red);width:0;transition:width .1s;margin-top:10px;border-radius:2px}
+#liblist{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px}
+#liblist li{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+#liblist li span{flex:1 1 200px;font-weight:500}
+#liblist li small{color:var(--mute);display:block;font-weight:400}
+.tips{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-top:34px}
+.tips div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.tips h3{font:400 24px/1.1 "Caveat Brush",cursive;margin:0 0 6px}
+.tips p{margin:0;color:var(--mute);font-size:15px}
+footer{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:space-between}
 </style>
 </head>
 <body>
 <header class="band">
  <div class="wrap">
-  <h1>Play to sheet music</h1>
-  <p>Play a tune or chords on piano, guitar, voice or anything else. The app listens, finds each note, chord and rhythm, and writes it out on the staff below.</p>
-  <div class="deck">
+  <div class="top">
+   <h1>Ooo, write that down</h1>
+  </div>
+  <p class="tag">Play something on any instrument. It listens for every note and chord and writes it out as sheet music.</p>
+  <div class="stage">
    <button class="rec" id="rec" aria-label="Start recording">Record</button>
    <div class="side">
     <div class="readout"><span id="note">–</span><span id="cents">Waiting for sound</span></div>
     <div id="tmeter" aria-hidden="true"><b></b><i></i></div>
-    <div class="row">
-     <label class="btn" for="file">Upload a recording<input type="file" id="file" accept="audio/*,video/*"></label>
-     <label class="btn" for="cap" id="capl" hidden>Record with phone<input type="file" id="cap" accept="audio/*" capture></label>
-     <button class="btn" id="demo">Load the sample</button>
-    </div>
+    <div id="status" aria-live="polite">Press Record and play, then press Stop.</div>
+    <div id="prog"></div>
     <div class="row opts">
+     <label class="f">Listen for
+      <select id="mode"><option value="poly">Chords and melody</option><option value="mono">Single melody</option></select></label>
      <label class="f">Instrument
       <select id="inst"><option value="piano">Piano or keyboard</option><option value="guitar">Guitar</option><option value="bass">Bass guitar</option><option value="voice">Voice</option><option value="other">Something else</option></select></label>
      <label class="chk"><input type="checkbox" id="click"> Click track</label>
-     <label class="chk"><input type="checkbox" id="countin" checked> Count in one bar</label>
+     <label class="chk"><input type="checkbox" id="countin" checked> Count in</label>
     </div>
-    <div id="status" aria-live="polite">Press Record and play a melody, then press Stop.</div>
-    <div id="prog"></div>
+    <div class="row">
+     <label class="btn" for="file">Upload a recording<input type="file" id="file" accept="audio/*,video/*"></label>
+     <label class="btn" for="cap" id="capl" hidden>Record with phone<input type="file" id="cap" accept="audio/*" capture></label>
+     <button class="b" id="demo">Try the sample</button>
+    </div>
    </div>
   </div>
   <div id="msg"></div>
-  <div class="trackbox"><div class="tl"><span>Piano roll: every key, A0 to C8. Scroll to see more.</span><span><b>■</b> single notes &nbsp; <i>■</i> chords</span></div><div id="chordstrip" aria-label="Chord names"></div><div id="rollwrap"><canvas id="track"></canvas></div></div>
+  <div class="trackbox"><div class="tl"><span>Piano roll: every key from A0 to C8. Scroll for more.</span><span><b>■</b> single notes &nbsp; <i>■</i> chords</span></div><div id="chordstrip" aria-label="Chord names"></div><div id="rollwrap"><canvas id="track"></canvas></div></div>
  </div>
 </header>
 <main class="band">
  <div class="wrap">
-  <div class="tools">
-   <label class="f">Listen for
-    <select id="mode"><option value="poly">Chords and melody</option><option value="mono">Single melody</option></select></label>
-   <label class="f">Tempo (BPM)<input type="number" id="bpm" min="30" max="240" value="100"></label>
-   <button class="b" id="tap" type="button">Tap tempo</button>
-   <label class="chk"><input type="checkbox" id="auto" checked> Detect tempo</label>
-   <label class="f">Time
-    <select id="meter"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option></select></label>
-   <label class="f">Key
-    <select id="key"><option value="auto">Detect</option></select></label>
-   <label class="f">Transpose
-    <select id="tr"></select></label>
-   <label class="f">Title<input type="text" id="title" value="Transcription" maxlength="60"></label>
-   <label class="f">Staff
-    <select id="staff"><option value="auto">Automatic</option><option value="treble">Treble</option><option value="bass">Bass</option><option value="grand">Piano (both)</option></select></label>
-   <label class="f">Shortest note
-    <select id="grid"><option value="4">Sixteenth</option><option value="2">Eighth</option><option value="8">Thirty-second</option></select></label>
-   <label class="f">Sensitivity<input type="range" id="sens" min="0" max="1" step="0.05" value="0.5"></label>
-   <div class="acts">
-    <button class="b" id="play">Play sheet</button>
+  <div class="bar">
+   <div class="row">
+    <button class="b pri" id="play">Play sheet</button>
     <select id="speed" aria-label="Playback speed"><option value="1">Full speed</option><option value="0.75">3/4 speed</option><option value="0.5">Half speed</option></select>
     <button class="b" id="playrec">Play recording</button>
+   </div>
+   <div class="row">
     <button class="b" id="copy">Copy ABC</button>
     <button class="b" id="save">Save sheet</button>
     <button class="b" id="midi">Save MIDI</button>
    </div>
   </div>
-  <div class="paper"><div id="sheet"></div></div>
+  <div class="page"><div id="sheet"></div></div>
   <div class="meta" id="meta"></div>
-  <div class="sample" id="ver" style="float:right">Version 11</div>
-  <div class="sample" id="samplenote">Showing the sample: a short synthesized tune with chords, transcribed by the same steps as your recordings.</div>
-  <details>
-   <summary>Edit the notation (ABC text)</summary>
-   <p class="sample">Fix a wrong note by editing the text; the sheet redraws as you type. Each letter is a note, the number after it is its length in thirty-seconds (8 is a quarter note), notes in [brackets] sound together, a dash ties a note on, and a dot in front means staccato.</p>
-   <textarea id="abc" spellcheck="false"></textarea>
+  <p class="sample" id="samplenote">Showing the sample: a short synthesized tune with chords, written out by the same steps as your recordings.</p>
+  <details class="panel" open>
+   <summary>Adjust the notation</summary>
+   <div class="pbody grid">
+    <label class="f">Title<input type="text" id="title" value="Transcription" maxlength="60"></label>
+    <label class="f">Tempo (BPM)<input type="number" id="bpm" min="30" max="240" value="100"></label>
+    <button class="b" id="tap" type="button">Tap tempo</button>
+    <label class="chk"><input type="checkbox" id="auto" checked> Detect tempo</label>
+    <label class="f">Time
+     <select id="meter"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option></select></label>
+    <label class="f">Key
+     <select id="key"><option value="auto">Detect</option></select></label>
+    <label class="f">Transpose
+     <select id="tr"></select></label>
+    <label class="f">Staff
+     <select id="staff"><option value="auto">Automatic</option><option value="treble">Treble</option><option value="bass">Bass</option><option value="grand">Piano (both)</option></select></label>
+    <label class="f">Shortest note
+     <select id="grid"><option value="4">Sixteenth</option><option value="2">Eighth</option><option value="8">Thirty-second</option></select></label>
+    <label class="f">Sensitivity<input type="range" id="sens" min="0" max="1" step="0.05" value="0.5"></label>
+   </div>
+  </details>
+  <details class="panel">
+   <summary>Edit the notes by hand (ABC text)</summary>
+   <div class="pbody">
+    <p class="sample">Fix a wrong note by editing the text; the sheet redraws as you type. Each letter is a note, the number after it is its length in thirty-seconds (8 is a quarter note), notes in [brackets] sound together, a dash ties a note on, and a dot in front means staccato.</p>
+    <textarea id="abc" spellcheck="false"></textarea>
+   </div>
   </details>
   <section id="lib">
-   <div class="libhead"><h2>My library</h2><button class="b" id="libsave">Save this transcription</button></div>
+   <div class="libhead"><h2>My library</h2><button class="b pri" id="libsave">Save this one</button></div>
    <p class="sample" id="libnote">Saved on this device only. Recordings themselves aren't kept, just the notes and your settings.</p>
    <ul id="liblist"></ul>
   </section>
   <div class="tips">
-   <div><h3>Chords or a single tune</h3><p>"Chords and melody" uses a small AI model that runs on your device and hears several notes at once. "Single melody" is quicker for one line.</p></div>
-   <div><h3>Turn on the click track</h3><p>Set the tempo, tick Click track and play along. The rhythm then lines up with the beat exactly. Headphones keep the click out of the recording.</p></div>
+   <div><h3>Chords or one tune</h3><p>"Chords and melody" uses a small AI model on your device that hears several notes at once and checks them against a library of chord shapes. "Single melody" is quicker for one line.</p></div>
+   <div><h3>Turn on the click track</h3><p>Set the tempo, tick Click track and play along after the count-in. The rhythm then lines up with the beat exactly. Headphones keep the click out of the recording.</p></div>
    <div><h3>Quiet room, close mic</h3><p>Background noise can add stray notes. Lower the sensitivity if it does, raise it if soft notes go missing.</p></div>
-   <div><h3>Hear it back</h3><p>Play sheet uses real recorded piano, guitar, bass or choir sounds, matching the Instrument you picked. "Something else" plays a plain tone.</p></div>
-   <div><h3>No mic here?</h3><p>Some views block the microphone. Record on your phone's voice memo app and upload the file instead.</p></div>
+   <div><h3>Hear it back</h3><p>Play sheet uses real recorded piano, guitar, bass or choir sounds to match your instrument. "Something else" plays a plain tone.</p></div>
   </div>
-  <p class="sample">Instrument sounds come from the FluidR3 GM SoundFont, licensed CC BY 3.0, via the midi-js-soundfonts project.</p>
+  <footer>
+   <p class="sample">Instrument sounds come from the FluidR3 GM SoundFont, licensed CC BY 3.0, via the midi-js-soundfonts project.</p>
+   <p class="sample" id="ver">Version 12</p>
+  </footer>
  </div>
 </main>
 <script src="abcjs-basic-min.js"></script>
@@ -1236,7 +1262,7 @@ function libPut(a){try{localStorage.setItem(LK,JSON.stringify(a));return true}ca
 const SETS=['mode','inst','bpm','meter','key','tr','staff','grid','title'];
 function libDraw(){
  const L=libGet(),ul=$('liblist');ul.textContent='';
- if(!L.length){const li=document.createElement('li');li.textContent='Nothing saved yet. Transcribe something, give it a title, then press Save this transcription.';ul.append(li);return}
+ if(!L.length){const li=document.createElement('li');li.textContent='Nothing saved yet. Transcribe something, give it a title, then press Save this one.';ul.append(li);return}
  L.forEach(it=>{const li=document.createElement('li'),sp=document.createElement('span'),sm=document.createElement('small');sp.textContent=it.title||'Untitled';sm.textContent=it.date+' · '+it.notes.length+' notes';sp.append(sm);
   const ld=document.createElement('button');ld.className='b';ld.textContent='Open';ld.addEventListener('click',()=>libLoad(it));
   const del=document.createElement('button');del.className='b';del.textContent='Delete';del.addEventListener('click',()=>{libPut(libGet().filter(x=>x.id!==it.id));libDraw()});
