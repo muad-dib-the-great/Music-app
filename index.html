@@ -72,12 +72,15 @@ input[type=range]{width:160px;min-height:44px;accent-color:var(--red)}
 #track{display:block;width:100%}
 #chordstrip{position:relative;height:30px;margin:2px 0 6px}
 #chordstrip span{position:absolute;top:2px;transform:translateX(-2px);font:700 15px "Copperplate Gothic Bold","Copperplate Gothic",Copperplate,"Cinzel",serif;color:#f2c14e;white-space:nowrap}
-.tl{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:#8e95a3;padding:2px 6px 0}.tl i{font-style:normal;color:#f2c14e}.tl b{font-weight:400;color:#e0283f}
+.tl{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:#8e95a3;padding:2px 6px 0}.tl i{font-style:normal;color:#f2c14e}.tl b{font-weight:400;color:#e0283f}.tl u{text-decoration:none;color:#f08a00}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 .bar .row{gap:8px}
 .page{background:#fff;color:#111;border-radius:16px;margin-top:16px;padding:clamp(10px,2.5vw,30px);border:1px solid var(--line);box-shadow:0 18px 40px -28px #0006}
 #sheet{min-height:160px}
 #sheet .hl{fill:#e0283f;stroke:#e0283f}
+#sheet .doubt{fill:#f08a00;stroke:#f08a00}
+.check{margin-top:16px;padding:14px 18px;border:1px solid var(--line);border-left:4px solid #f08a00;border-radius:14px;background:var(--card)}
+.check h3{margin:0 0 4px;font:700 15px "DM Sans",sans-serif}.check p{margin:4px 0}.check .row{margin:10px 0 4px}
 .meta{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:14px;color:var(--mute);font-size:15px}
 .meta b{color:var(--ink);font-weight:700}
 .sample{font-size:13px;color:var(--mute);margin:6px 0 0}
@@ -152,7 +155,7 @@ footer{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);display
    </div>
   </div>
   <div id="msg"></div>
-  <div class="trackbox"><div class="tl"><span>Piano roll: every key from A0 to C8<span class="more">. Scroll for more.</span></span><span><b>■</b> single notes &nbsp; <i>■</i> chords</span></div><div id="chordstrip" aria-label="Chord names"></div><div id="rollwrap"><canvas id="track"></canvas></div></div>
+  <div class="trackbox"><div class="tl"><span>Piano roll: every key from A0 to C8<span class="more">. Scroll for more.</span></span><span><b>■</b> notes &nbsp; <i>■</i> chords &nbsp; <u>□</u> might be extra</span></div><div id="chordstrip" aria-label="Chord names"></div><div id="rollwrap"><canvas id="track"></canvas></div></div>
  </div>
 </header>
 <main class="band">
@@ -171,6 +174,12 @@ footer{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);display
   </div>
   <div class="page"><div id="sheet"></div></div>
   <div class="meta" id="meta"></div>
+  <div class="check" id="check" hidden>
+   <h3>Checked against your recording</h3>
+   <p id="checkmsg"></p><p id="checkfit"></p>
+   <div class="row"><button class="b" id="playboth">Play both together</button><button class="b" id="dropdoubt" hidden>Remove those notes</button><button class="b" id="undrop" hidden>Put removed notes back</button></div>
+   <p class="sample">Play both together puts your recording in your left ear and the written sheet in your right, so you can hear where they part ways. In the piano roll, the soft glow is what was heard, the bars are what is written, and the thin white marks show exactly when each note was played.</p>
+  </div>
   <p class="sample" id="samplenote">Showing the sample: a short synthesized tune with chords, written out by the same steps as your recordings.</p>
   <details class="panel" open>
    <summary>Adjust the notation</summary>
@@ -212,7 +221,7 @@ footer{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);display
   </div>
   <footer>
    <p class="sample">Instrument sounds come from the FluidR3 GM SoundFont, licensed CC BY 3.0, via the midi-js-soundfonts project. Notes are found with Spotify's Basic Pitch model, and other sounds are recognised with Google's YAMNet model, both Apache 2.0.</p>
-   <p class="sample" id="ver">Version 15</p>
+   <p class="sample" id="ver">Version 16</p>
   </footer>
  </div>
 </main>
@@ -1075,6 +1084,7 @@ function update(){
  if(fixedNotes)notes=fixedNotes.map(o=>({...o}));
  else{notes=soundFilter(cleanNotes(poly?polyNotes(bpOut,sens):segment(frames,sens)));
   if($('only').checked){const all=cleanNotes(poly?polyNotes(bpOut,sens,true):segment(frames,sens));leftOut=all.filter(a=>!notes.some(n=>n.m===a.m&&n.t<a.end+0.05&&n.end>a.t-0.05)).length}}
+ if(dropped.length)notes=notes.filter(n=>!dropped.some(d=>d.m===n.m&&Math.abs(d.t-n.t)<0.09));
  const per=+$('grid').value;
  if($('auto').checked)$('bpm').value=guessTempo(notes);
  const bpm=Math.min(240,Math.max(30,+$('bpm').value||100));
@@ -1083,6 +1093,7 @@ function update(){
  const key0=keyChoice(qShown);chordEv=chordEvents(qShown,key0.fifths);tmap={t0:gridT0!=null?gridT0:notes.length?Math.min(...notes.map(o=>o.t)):0,g:60/bpm/per};
  const r=buildABC(qShown,bpm,$('meter').value,$('staff').value,per,chordEv,key0,$('title').value);
  abcText=r.abc;abcEdited=false;$('abc').value=abcText;render(abcText);
+ chk=checkNotes();markSheet(chk.doubt,r.mode,per);showCheck();
  const lo=notes.length?nameOf(Math.min(...notes.map(o=>o.m))):'–',hi=notes.length?nameOf(Math.max(...notes.map(o=>o.m))):'–';
  $('meta').innerHTML='';
  [['Notes',notes.length],['Key',r.key.label],['Tempo',bpm+' BPM'],['Range',lo+' to '+hi]].concat(leftOut?[['Left out',leftOut+' other sounds']]:[]).forEach(([k,v])=>{const s=document.createElement('span');s.textContent=k+' ';const b=document.createElement('b');b.textContent=v;s.append(b);$('meta').append(s)});
@@ -1090,26 +1101,87 @@ function update(){
  drawTrack();scrollRoll();
 }
 
+
+/* ---------- checking the sheet against the recording ---------- */
+// every written note is looked up in what the recording actually holds at that pitch and time
+function checkNotes(){
+ const res={doubt:new Set(),fit:null,checked:0};
+ if(fixedNotes||!quant||!quant.length||!audio16)return res;
+ const poly=$('mode').value==='poly',F=poly&&bpOut?bpOut.frames:null,fps=22050/256;
+ quant.forEach((o,i)=>{
+  const t=tmap.t0+o.s*tmap.g,te=tmap.t0+o.e*tmap.g,w1=t+Math.min(0.3,Math.max(0.1,te-t));let ok=true;
+  if(F){const b=o.m-21;if(b<0||b>87)return;const f0=Math.max(0,Math.floor((t-0.06)*fps)),f1=Math.min(F.length,Math.ceil(w1*fps));
+   let sm=0,mx=0;for(let f=f0;f<f1;f++){const v=F[f][b];sm+=v;if(v>mx)mx=v}ok=f1>f0&&(sm/(f1-f0)>=0.12||mx>=0.3)}
+  else if(frames){const h0=Math.max(0,Math.floor((t-0.06)*SR/HOP)),h1=Math.min(frames.n,Math.ceil(w1*SR/HOP));let hit=0;
+   for(let h=h0;h<h1;h++)if(frames.f[h]>50&&frames.ap[h]<0.35&&Math.abs(midiOf(frames.f[h])-o.m)<0.7)hit++;ok=h1>h0&&hit/(h1-h0)>=0.2}
+  else return;
+  res.checked++;if(!ok)res.doubt.add(i)});
+ // how far the notes as played sit from the beat grid, as a share of one grid step
+ if(notes.length){const g=tmap.g;let sum=0;for(const n of notes){const d=(n.t-tmap.t0)/g;sum+=Math.abs(d-Math.round(d))}res.fit=sum/notes.length}
+ return res;
+}
+// find each doubtful note's head on the sheet and colour it
+function markSheet(doubt,mode,per){
+ if(!vis||!doubt.size)return;
+ const unit=8/per,want={};
+ doubt.forEach(i=>{const o=qShown[i];if(!o)return;const v=mode==='grand'?(o.m>=60?0:1):0;(want[v+':'+o.s]=want[v+':'+o.s]||[]).push(o.m)});
+ const cum=[0,0];
+ vis.lines.forEach(line=>{(line.staff||[]).forEach((st,si)=>{const vo=st.voices&&st.voices[0];if(!vo)return;
+  vo.forEach(e=>{if(e.el_type!=='note')return;const slot=Math.round(cum[si]*32/unit);cum[si]+=e.duration||0;
+   const ms=want[si+':'+slot];if(!ms||e.rest||!e.abselem)return;
+   const part=mode==='grand'?qShown.filter(o=>(si===0)===(o.m>=60)):qShown;
+   const snd=[...new Set(part.filter(o=>o.s<=slot&&o.e>slot).map(o=>o.m))].sort((a,b)=>a-b);
+   const heads=(e.abselem.heads||[]).slice().sort((a,b)=>a.pitch-b.pitch);
+   ms.forEach(m=>{const k=snd.indexOf(m),h=heads[k];if(h&&h.graphelem)h.graphelem.classList.add('doubt')})})})});
+}
+function showCheck(){
+ const box=$('check');box.hidden=!audio16||fixedNotes||!quant.length;if(box.hidden)return;
+ const n=chk.doubt.size,c=chk.checked,f=chk.fit;
+ let a=c?(c-n)+' of '+c+' written notes are clearly in the recording.':'';
+ if(n)a+=' '+(n===1?'1 note might be extra. It is':n+' notes might be extra. They are')+' marked in orange on the sheet and outlined in the piano roll.';
+ else if(c)a+=' None look extra.';
+ let r='';
+ if(f!=null)r=f<0.13?'The rhythm fits the beat well.':f<0.22?'The rhythm mostly fits the beat. A few notes fall between grid steps, so check those.':'The rhythm does not fit this tempo well. Try Tap tempo, a different tempo, or a finer note grid.';
+ $('checkmsg').textContent=a;$('checkfit').textContent=r;
+ $('dropdoubt').hidden=!n;$('dropdoubt').textContent=n===1?'Remove that note':'Remove those '+n+' notes';
+ $('undrop').hidden=!dropped.length;
+}
 /* ---------- piano roll ---------- */
 const cv=$('track'),wrap=$('rollwrap'),strip=$('chordstrip');let live=[],chordEv=[],tmap={t0:0,g:0.15},ph=null,lastRange=null;
 const ROW=7,KW=54,LO=21,HI=108,isBlack=m=>[1,3,6,8,10].includes(((m%12)+12)%12);
 function rollTime(){let dur=1;if(live.length)dur=Math.max(8,live[live.length-1][0]);else if(audio16)dur=Math.max(1,audio16.length/SR);else if(notes.length)dur=Math.max(...notes.map(o=>o.end))+0.3;return dur}
+let heatImg=null;
+function heat(){
+ if(heatImg)return heatImg;const F=bpOut&&bpOut.frames;if(!F||!F.length)return null;
+ const c=document.createElement('canvas');c.width=F.length;c.height=88;const x=c.getContext('2d'),im=x.createImageData(F.length,88);
+ for(let f=0;f<F.length;f++)for(let b=0;b<88;b++){const v=F[f][b];if(v<0.08)continue;const k=((87-b)*F.length+f)*4;im.data[k]=130;im.data[k+1]=170;im.data[k+2]=255;im.data[k+3]=Math.min(255,Math.round((v-0.08)*600))}
+ x.putImageData(im,0,0);heatImg=c;return c;
+}
 function drawTrack(){
  const dpr=devicePixelRatio||1,w=cv.clientWidth,h=(HI-LO+1)*ROW;cv.style.height=h+'px';cv.width=w*dpr;cv.height=h*dpr;
  const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,w,h);
  const dur=rollTime(),X=t=>KW+6+(w-KW-12)*t/dur,Y=m=>(HI-m)*ROW;
  let pts=[],ns=[];
  if(live.length)pts=live.filter(p=>p[1]===p[1]);
- else{ns=notes;if(audio16&&frames&&$('mode').value==='mono')for(let i=0;i<frames.n;i++)if(frames.f[i]>50&&frames.ap[i]<0.35)pts.push([i*HOP/SR,midiOf(frames.f[i])])}
+ else{ns=quant&&quant.length?quant.map((o,i)=>({t:tmap.t0+o.s*tmap.g,end:tmap.t0+o.e*tmap.g,m:o.m,s:o.s,i})):notes;if(audio16&&frames&&$('mode').value==='mono')for(let i=0;i<frames.n;i++)if(frames.f[i]>50&&frames.ap[i]<0.35)pts.push([i*HOP/SR,midiOf(frames.f[i])])}
  // active keys
  const act=new Set();let headX=null;
  if(ph){const now=ph.now();headX=X(now.t);now.keys.forEach(k=>act.add(k))}
  else if(live.length){const tl=live[live.length-1][0],lp=livePoly[livePoly.length-1];if(lp&&tl-lp[0]<1.2)lp[1].forEach(k=>act.add(k));else{const l=live[live.length-1];if(l[1]===l[1])act.add(Math.round(l[1]))}}
  // lanes
  for(let m=LO;m<=HI;m++){g.fillStyle=isBlack(m)?'#1a1d24':'#232731';g.fillRect(KW,Y(m),w-KW,ROW);if(m%12===0){g.fillStyle='#363b47';g.fillRect(KW,Y(m)+ROW-1,w-KW,1)}}
- // notes: gold when part of a chord
- for(const o of ns){const n=ns.filter(p=>Math.abs(p.t-o.t)<0.04).length;g.fillStyle=act.has(o.m)&&ph&&o.t<=ph.now().t&&o.end>ph.now().t?'#ffffff':n>=3?'#f2c14e':'#e0283f';
-  const x=X(o.t);g.fillRect(x,Y(o.m)+1,Math.max(3,X(o.end)-x),ROW-2)}
+ const over=!live.length&&quant&&quant.length&&!fixedNotes;
+ // beat and bar lines, so the rhythm can be checked by eye
+ if(over){const per=+$('grid').value,[num,den]=$('meter').value.split('/').map(Number),unit=8/per,bar=num*(32/den)/unit,beat=(den===8?12:8)/unit;
+  for(let k=0;tmap.t0+k*tmap.g<=dur;k+=beat){const x=X(tmap.t0+k*tmap.g);g.fillStyle=k%bar===0?'#4a5060':'#2c313b';g.fillRect(x,0,1,h)}}
+ // what the recording holds: a soft glow at every pitch the model heard
+ if(over&&bpOut&&$('mode').value==='poly'){const hi=heat();if(hi){g.save();g.globalAlpha=0.85;g.imageSmoothingEnabled=true;g.drawImage(hi,X(0),Y(HI),X(hi.width/(22050/256))-X(0),88*ROW);g.restore()}}
+ // notes: gold when part of a chord, outlined in orange when the recording does not back them up
+ for(const o of ns){const n=o.s!=null?ns.filter(p=>p.s===o.s).length:ns.filter(p=>Math.abs(p.t-o.t)<0.04).length,x=X(o.t),wd=Math.max(3,X(o.end)-x);
+  if(over&&chk.doubt.has(o.i)){g.strokeStyle='#f08a00';g.lineWidth=1.5;g.strokeRect(x+0.75,Y(o.m)+1.25,wd-1.5,ROW-2.5);continue}
+  g.fillStyle=act.has(o.m)&&ph&&o.t<=ph.now().t&&o.end>ph.now().t?'#ffffff':n>=3?'#f2c14e':'#e0283f';g.fillRect(x,Y(o.m)+1,wd,ROW-2)}
+ // the moment each note was actually played
+ if(over&&audio16){g.fillStyle='#ffffff';for(const o of notes)g.fillRect(X(o.t)-0.75,Y(o.m),1.5,ROW)}
  g.fillStyle='#f2c14e';for(const [t,m] of pts){const y=Y(Math.round(m));g.fillRect(X(t)-1,y+ROW/2-1.5,2.5,3)}
  if(live.length)livePoly.forEach(([t,ms],i)=>{const tp=i&&t-livePoly[i-1][0]<1?livePoly[i-1][0]:Math.max(0,t-0.4);for(const m of ms){g.fillStyle=ms.length>=3?'#f2c14e':'#e0283f';g.fillRect(X(tp),Y(m)+1,Math.max(3,X(t)-X(tp)),ROW-2)}})
  // keyboard
@@ -1130,7 +1202,7 @@ function scrollRoll(){
 }
 const ro=new ResizeObserver(()=>drawTrack());ro.observe(cv);
 function startHead(kind,base,g){
- const ac=getCtx(),c0=ac.currentTime+(kind==='sheet'?0.1:0);
+ const ac=getCtx(),c0=ac.currentTime+(kind==='sheet'?0.1:(base||0));
  ph={now:()=>{const el=ac.currentTime-c0;
   if(kind==='rec'){const t=el;return{t,keys:notes.filter(o=>o.t<=t&&o.end>t).map(o=>o.m)}}
   const sl=el/g;return{t:tmap.t0+sl*tmap.g,keys:qShown.filter(o=>o.s<=sl&&(o.st?o.s+Math.max(0.5,(o.e-o.s)*0.4):o.e)>sl).map(o=>o.m)}}};
@@ -1145,7 +1217,7 @@ async function to16k(buf){
  const src=off.createBufferSource();src.buffer=buf;const hp=off.createBiquadFilter();hp.type='highpass';hp.frequency.value=60;src.connect(hp);hp.connect(off.destination);src.start();
  const r=await off.startRendering();return r.getChannelData(0);
 }
-let srcLabel='',leftOut=0;
+let srcLabel='',leftOut=0,dropped=[],chk={doubt:new Set(),fit:null,checked:0};
 async function analyseFor(mode){
  if(!srcBuf)return;
  if(mode==='poly'&&!bpOut){try{bpOut=await runModel(srcBuf)}catch(e){$('status').textContent='The chord model could not load, so this uses Single melody. Check your connection and try again.';$('mode').value='mono';mode='mono'}}
@@ -1155,7 +1227,7 @@ async function analyseFor(mode){
 }
 async function process(buf,label,demo,opt){
  fixedNotes=null;gridT0=opt&&opt.t0!=null?opt.t0:null;clickTimes=opt&&opt.clicks||null;
- live=[];srcBuf=buf;srcLabel=label;bpOut=null;frames=null;sounds=null;
+ live=[];srcBuf=buf;srcLabel=label;bpOut=null;heatImg=null;frames=null;sounds=null;dropped=[];heatImg=null;
  $('status').textContent='Finding notes in '+label+'…';
  audio16=await to16k(buf);
  await analyseFor($('mode').value);
@@ -1301,15 +1373,15 @@ function getSamples(inst){
  sfCache[inst].catch(()=>{delete sfCache[inst]});
  return sfCache[inst];
 }
-function playSample(ac,smp,m,s,e,inst){
+function playSample(ac,smp,m,s,e,inst,dest){
  let k=null;for(const key of Object.keys(smp))if(k===null||Math.abs(key-m)<Math.abs(k-m))k=+key;
  const src=ac.createBufferSource(),gn=ac.createGain(),rel=inst==='voice'?0.25:0.18,vol=inst==='bass'?0.9:inst==='voice'?0.45:0.6;
  src.buffer=smp[k];src.playbackRate.value=2**((m-k)/12);
  gn.gain.setValueAtTime(vol,s);gn.gain.setValueAtTime(vol,Math.max(s,e-0.01));gn.gain.linearRampToValueAtTime(0,e+rel);
- src.connect(gn);gn.connect(ac.destination);src.start(s);src.stop(e+rel+0.02);src._end=e+rel;playing.push(src);
+ src.connect(gn);gn.connect(dest||ac.destination);src.start(s);src.stop(e+rel+0.02);src._end=e+rel;playing.push(src);
 }
 function stopPlay(){if(timer){try{timer.stop()}catch(e){}timer=null;document.querySelectorAll('#sheet .hl').forEach(e=>e.classList.remove('hl'))}
- if(playing){ph=null;playing.forEach(n=>{try{n.stop()}catch(e){}});playing=null;$('play').textContent='Play sheet';$('playrec').textContent='Play recording';return true}return false}
+ if(playing){ph=null;playing.forEach(n=>{try{n.stop()}catch(e){}});playing=null;$('play').textContent='Play sheet';$('playrec').textContent='Play recording';$('playboth').textContent='Play both together';return true}return false}
 $('play').addEventListener('click',async()=>{
  if(stopPlay())return;if(!qShown||!qShown.length)return;
  const ac=getCtx(),inst=$('inst').value;let smp=null;
@@ -1331,6 +1403,30 @@ $('playrec').addEventListener('click',()=>{
  const ac=getCtx(),b=ac.createBuffer(1,audio16.length,SR);b.getChannelData(0).set(audio16);
  const s=ac.createBufferSource();s.buffer=b;s.connect(ac.destination);s.start();playing=[s];s.onended=()=>{if(playing&&playing[0]===s)stopPlay()};
  $('playrec').textContent='Stop';startHead('rec');
+});
+$('dropdoubt').addEventListener('click',()=>{chk.doubt.forEach(i=>{const o=quant[i];if(o)dropped.push({m:o.m,t:tmap.t0+o.s*tmap.g})});
+ // match the removal to the note as it was played, not where the grid put it
+ dropped=dropped.map(d=>{let best=null;for(const n of notes)if(n.m===d.m&&(!best||Math.abs(n.t-d.t)<Math.abs(best.t-d.t)))best=n;return best&&Math.abs(best.t-d.t)<tmap.g*1.5?{m:d.m,t:best.t}:d});
+ update();$('status').textContent='Removed. Use Put removed notes back to undo.'});
+$('undrop').addEventListener('click',()=>{dropped=[];update()});
+$('playboth').addEventListener('click',async()=>{
+ if(stopPlay())return;if(!audio16||!qShown.length)return;
+ const ac=getCtx(),inst=$('inst').value;let smp=null;
+ if(SFN[inst]){$('playboth').disabled=true;try{smp=await getSamples(inst)}catch(e){}$('playboth').disabled=false}
+ const L=ac.createStereoPanner?ac.createStereoPanner():ac.createGain(),Rt=ac.createStereoPanner?ac.createStereoPanner():ac.createGain();
+ if(L.pan){L.pan.value=-0.8;Rt.pan.value=0.8}L.connect(ac.destination);Rt.connect(ac.destination);
+ const b=ac.createBuffer(1,audio16.length,SR);b.getChannelData(0).set(audio16);
+ const t0=ac.currentTime+0.1,src=ac.createBufferSource();src.buffer=b;src.connect(L);src.start(t0);playing=[src];src._end=t0+b.duration;
+ const g=tmap.g;
+ for(const o of qShown){const s=t0+tmap.t0+o.s*g,e=t0+tmap.t0+(o.st?o.s+Math.max(0.5,(o.e-o.s)*0.4):o.e)*g;
+  if(smp){playSample(ac,smp,o.m,s,e,inst,Rt);continue}
+  const os=ac.createOscillator(),gn=ac.createGain();os.type='triangle';os.frequency.value=440*2**((o.m-69)/12);
+  gn.gain.setValueAtTime(0,s);gn.gain.linearRampToValueAtTime(0.3,s+0.01);gn.gain.exponentialRampToValueAtTime(0.05,Math.max(s+0.05,e));gn.gain.linearRampToValueAtTime(0,e+0.05);
+  os.connect(gn);gn.connect(Rt);os.start(s);os.stop(e+0.06);os._end=e+0.06;playing.push(os)}
+ const bpm=+$('bpm').value||100;
+ if(window.ABCJS&&vis&&!abcEdited){try{timer=new ABCJS.TimingCallbacks(vis,{qpm:bpm,eventCallback:ev=>{document.querySelectorAll('#sheet .hl').forEach(e=>e.classList.remove('hl'));if(!ev)return;(ev.elements||[]).forEach(a=>(a||[]).forEach(el=>el&&el.classList&&el.classList.add('hl')))}});setTimeout(()=>timer&&timer.start(),100+1000*tmap.t0)}catch(e){timer=null}}
+ const last=playing.reduce((a,b)=>(b._end||0)>(a._end||0)?b:a,playing[0]);last.onended=()=>{if(playing&&playing.includes(last))stopPlay()};
+ $('playboth').textContent='Stop';$('status').textContent='Left ear: your recording. Right ear: the sheet.';startHead('rec',0.1);
 });
 $('copy').addEventListener('click',async()=>{
  try{await navigator.clipboard.writeText($('abc').value);$('copy').textContent='Copied'}catch(e){$('copy').textContent='Copy failed'}
@@ -1388,7 +1484,7 @@ $('libsave').addEventListener('click',()=>{
 });
 function libLoad(it){
  stopPlay();SETS.forEach(k=>{if(it.set[k]!=null)$(k).value=it.set[k]});$('auto').checked=false;
- fixedNotes=it.notes;gridT0=it.t0;clickTimes=null;srcBuf=null;bpOut=null;frames=null;audio16=null;sounds=null;live=[];
+ fixedNotes=it.notes;gridT0=it.t0;clickTimes=null;srcBuf=null;bpOut=null;frames=null;audio16=null;sounds=null;dropped=[];heatImg=null;live=[];
  $('samplenote').style.display='none';update();
  if(it.abc){$('abc').value=it.abc;abcText=it.abc;abcEdited=true;render(it.abc)}
  $('status').textContent='Opened "'+(it.title||'Untitled')+'" from your library.';scrollTo({top:0,behavior:'smooth'});
