@@ -1,4 +1,4 @@
-# Ooo, write that down
+# Write That Down
 
 Play a melody on any instrument and this web app writes it out as sheet music. It runs entirely in your browser: no audio leaves your device.
 

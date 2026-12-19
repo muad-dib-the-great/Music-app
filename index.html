@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ooo, write that down</title>
-<meta name="claude:search" content="Ooo, write that down is a music transcription app that listens to melodies and chords played on piano, guitar, voice or any instrument and writes them out as sheet music. Record with the microphone or upload a recording, then adjust tempo, key and staff, play it back in the instrument's sound, and save it as an image or MIDI. It looks like a dark instrument panel with a big red record button and gold note readout above a white page of staff notation. Also called audio to sheet music, chord transcriber or music dictation.">
+<title>Write That Down</title>
+<meta name="claude:search" content="Write That Down is a music transcription app that listens to melodies and chords played on piano, guitar, voice or any instrument and writes them out as sheet music. Record with the microphone or upload a recording, then adjust tempo, key and staff, play it back in the instrument's sound, and save it as an image or MIDI. It looks like a dark instrument panel with a big red record button and gold note readout above a white page of staff notation. Also called audio to sheet music, chord transcriber or music dictation.">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#14161b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Ooo">
+<meta name="apple-mobile-web-app-title" content="Write That Down">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Caveat+Brush&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#17191e);--ink:light-dark(#15171c,#eceef2);--mute:light-dark(#5b6170,#a3a9b6);--line:light-dark(#dfe2e8,#2e323b);--hero:#14161b;--heroink:#f4f5f7;--heromute:#b9bec9;--card:light-dark(#ffffff,#1d2026);--field:light-dark(#f3f4f7,#22262e);--red:#e0283f;--yel:#f2c14e;--pri:#e0283f;--prink:#ffffff}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -24,7 +24,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.55 "DM Sans",system-ui,sa
 .wrap{max-width:1180px;margin:0 auto}
 header{background:var(--hero);color:var(--heroink)}
 .top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
-h1{font:400 clamp(38px,6.5vw,64px)/1 "Caveat Brush","Comic Sans MS",cursive;margin:0;letter-spacing:.5px}
+h1{font:700 clamp(28px,5vw,48px)/1.05 "Copperplate Gothic Bold","Copperplate Gothic",Copperplate,"Cinzel",serif;margin:0;letter-spacing:.5px}
 .tag{margin:4px 0 0;color:var(--heromute);max-width:58ch}
 .stage{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(18px,4vw,44px);align-items:center;margin-top:clamp(16px,3vw,28px)}
 @media(max-width:620px){.stage{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center}.stage .row{justify-content:center}#tmeter{margin-inline:auto}}
@@ -37,7 +37,7 @@ h1{font:400 clamp(38px,6.5vw,64px)/1 "Caveat Brush","Comic Sans MS",cursive;marg
 .side{display:flex;flex-direction:column;gap:10px;width:100%}
 .readout{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
 @media(max-width:620px){.readout{justify-content:center}}
-#note{font:400 clamp(56px,9vw,88px)/.9 "Caveat Brush","Comic Sans MS",cursive;min-width:2ch;color:var(--yel)}
+#note{font:700 clamp(42px,7vw,66px)/.95 "Copperplate Gothic Bold","Copperplate Gothic",Copperplate,"Cinzel",serif;min-width:2ch;color:var(--yel)}
 #cents{color:var(--heromute);font-variant-numeric:tabular-nums}
 #status{font-weight:500}
 #tmeter{position:relative;height:14px;width:100%;max-width:380px;border-radius:7px;background:linear-gradient(90deg,#3a1d22,#22262e 40%,#1d3a2a 50%,#22262e 60%,#3a1d22);visibility:hidden}
@@ -73,7 +73,7 @@ input[type=range]{width:160px;min-height:44px;accent-color:var(--red)}
 #rollwrap{height:300px;overflow-y:auto;border-radius:10px;overscroll-behavior:contain}
 #track{display:block;width:100%}
 #chordstrip{position:relative;height:30px;margin:2px 0 6px}
-#chordstrip span{position:absolute;top:2px;transform:translateX(-2px);font:400 22px "Caveat Brush",cursive;color:#f2c14e;white-space:nowrap}
+#chordstrip span{position:absolute;top:2px;transform:translateX(-2px);font:700 15px "Copperplate Gothic Bold","Copperplate Gothic",Copperplate,"Cinzel",serif;color:#f2c14e;white-space:nowrap}
 .tl{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:#8e95a3;padding:2px 6px 0}.tl i{font-style:normal;color:#f2c14e}.tl b{font-weight:400;color:#e0283f}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 .bar .row{gap:8px}
@@ -90,7 +90,7 @@ details.panel[open]>summary::after{content:"–"}
 .pbody{padding:0 18px 18px}
 .grid{display:flex;flex-wrap:wrap;gap:14px 18px;align-items:end}
 textarea{width:100%;min-height:180px;font:14px/1.5 ui-monospace,Menlo,monospace;background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px}
-h2{font:400 34px/1 "Caveat Brush",cursive;margin:0}
+h2{font:700 25px/1.1 "Copperplate Gothic Bold","Copperplate Gothic",Copperplate,"Cinzel",serif;margin:0}
 #lib{margin-top:34px}
 .libhead{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
 #liblist{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px}
@@ -99,7 +99,7 @@ h2{font:400 34px/1 "Caveat Brush",cursive;margin:0}
 #liblist li small{color:var(--mute);display:block;font-weight:400}
 .tips{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-top:34px}
 .tips div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
-.tips h3{font:400 24px/1.1 "Caveat Brush",cursive;margin:0 0 6px}
+.tips h3{font:700 17px/1.2 "Copperplate Gothic Bold","Copperplate Gothic",Copperplate,"Cinzel",serif;margin:0 0 6px}
 .tips p{margin:0;color:var(--mute);font-size:15px}
 footer{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:space-between}
 </style>
@@ -108,7 +108,7 @@ footer{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);display
 <header class="band">
  <div class="wrap">
   <div class="top">
-   <h1>Ooo, write that down</h1>
+   <h1>Write That Down</h1>
   </div>
   <p class="tag">Play something on any instrument. It listens for every note and chord and writes it out as sheet music.</p>
   <div class="stage">
@@ -194,7 +194,7 @@ footer{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);display
   </div>
   <footer>
    <p class="sample">Instrument sounds come from the FluidR3 GM SoundFont, licensed CC BY 3.0, via the midi-js-soundfonts project.</p>
-   <p class="sample" id="ver">Version 12</p>
+   <p class="sample" id="ver">Version 13</p>
   </footer>
  </div>
 </main>
