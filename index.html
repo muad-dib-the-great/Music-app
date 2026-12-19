@@ -150,7 +150,7 @@ input[type=text]{min-height:44px;border-radius:10px;border:1px solid var(--line)
   </div>
   <div class="paper"><div id="sheet"></div></div>
   <div class="meta" id="meta"></div>
-  <div class="sample" id="ver" style="float:right">Version 9</div>
+  <div class="sample" id="ver" style="float:right">Version 10</div>
   <div class="sample" id="samplenote">Showing the sample: a short synthesized tune with chords, transcribed by the same steps as your recordings.</div>
   <details>
    <summary>Edit the notation (ABC text)</summary>
@@ -733,17 +733,57 @@ function spell(m,fifths){
 function abcPitch(sp){let L=LET[sp.s];if(sp.o>=5){L=L.toLowerCase()+"'".repeat(sp.o-5)}else{L=L+','.repeat(Math.max(0,4-sp.o))}return L}
 
 /* ---------- chord names ---------- */
-const CHT=[['',[0,4,7]],['m',[0,3,7]],['7',[0,4,7,10]],['maj7',[0,4,7,11]],['m7',[0,3,7,10]],['dim',[0,3,6]],['m7♭5',[0,3,6,10]],['aug',[0,4,8]],['sus4',[0,5,7]],['sus2',[0,2,7]],['6',[0,4,7,9]],['m6',[0,3,7,9]]];
+// The chord library: every shape below in all 12 keys. What was heard is compared with each one and the closest wins.
+const CHT=[['',[0,4,7]],['m',[0,3,7]],['7',[0,4,7,10]],['maj7',[0,4,7,11]],['m7',[0,3,7,10]],['dim',[0,3,6]],['dim7',[0,3,6,9]],['m7♭5',[0,3,6,10]],['aug',[0,4,8]],['sus4',[0,5,7]],['sus2',[0,2,7]],['7sus4',[0,5,7,10]],['6',[0,4,7,9]],['m6',[0,3,7,9]],['add9',[0,2,4,7]],['madd9',[0,2,3,7]],['9',[0,2,4,7,10]],['mmaj7',[0,3,7,11]],['5',[0,7]]];
+// chroma: how strongly each of the 12 note names sounds. Returns the best-matching chord shape and how close it is (0 to 1).
+function matchChord(chroma,bass){
+ const nrm=Math.hypot(...chroma);if(!nrm)return null;let best=null;
+ for(let r=0;r<12;r++)for(const [suf,iv] of CHT){
+  let dot=0;for(const i of iv)dot+=chroma[(r+i)%12];
+  let score=dot/(nrm*Math.sqrt(iv.length))-0.025*Math.max(0,iv.length-3)-(iv.length<3?0.2:0)-(suf.includes('9')?0.04:0)+(r===bass?0.04:0);
+  if(!best||score>best.score)best={r,suf,iv,score}}
+ return best;
+}
+function chordLabel(b,bass,fifths){
+ const nm=p=>{const n=spell(p+60,fifths);return LET[n.s]+(n.a===1?'#':n.a===-1?'b':'')};
+ return nm(b.r)+b.suf+(bass!=null&&bass!==b.r&&b.iv.includes((bass-b.r+12)%12)?'/'+nm(bass):'');
+}
 function chordName(ms,fifths){
  const pcs=[...new Set(ms.map(m=>((m%12)+12)%12))];if(pcs.length<3)return null;
- const bass=((Math.min(...ms)%12)+12)%12;let best=null;
- for(const r of pcs)for(const [suf,iv] of CHT){const need=iv.map(i=>(r+i)%12);if(!need.every(p=>pcs.includes(p)))continue;
-  const extra=pcs.length-need.length,score=need.length*2-extra*3+(r===bass?1:0);if(!best||score>best.score)best={r,suf,score}}
- if(!best||best.score<4)return null;
- const sp=spell(best.r+60,fifths),nm=n=>LET[n.s]+(n.a===1?'#':n.a===-1?'b':'');
- let name=nm(sp)+best.suf;
- if(bass!==best.r){name+='/'+nm(spell(bass+60,fifths))}
- return name;
+ const c=new Array(12).fill(0);pcs.forEach(p=>c[p]=1);
+ const bass=((Math.min(...ms)%12)+12)%12;let b=matchChord(c,bass);
+ if(pcs.length>=4&&b&&(b.suf.includes('9')||b.score<0.9)){const top=((Math.max(...ms)%12)+12)%12;if(!ms.some(m=>m!==Math.max(...ms)&&((m%12)+12)%12===top)){const c2=[...c];c2[top]=0;const b2=matchChord(c2,bass);if(b2&&b2.score>=0.95&&b2.iv.length<=4)b=b2}}
+ if(!b||b.score<0.8)return null;
+ return chordLabel(b,bass,fifths);
+}
+// act: how strongly the model hears each of the 88 keys; ms: notes picked so far.
+// Finds the closest chord shape, adds chord notes that are faintly there but were missed, and drops weak notes that don't belong.
+function snapChord(act,ms){
+ if(ms.length<2)return{ms,name:null};
+ const c=new Array(12).fill(0);for(let b=0;b<88;b++)c[(b+21)%12]+=act[b];
+ ms.forEach(m=>c[m%12]+=0.5);
+ const bass=ms[0]%12;let best=matchChord(c,bass);
+ // a high melody note on top of a chord shouldn't change the chord's name
+ if(ms.length>=4&&best&&(best.suf.includes('9')||best.score<0.9)&&!ms.slice(0,-1).some(m=>m%12===ms[ms.length-1]%12)){const c2=[...c],tp=ms[ms.length-1]%12;c2[tp]=Math.max(0,c2[tp]-0.5-(act[ms[ms.length-1]-21]||0));const b2=matchChord(c2,bass);if(b2&&b2.score>=0.9&&b2.iv.length<=4)best=b2}
+ if(!best||best.score<0.75)return{ms,name:null};
+ // upgrade to a richer shape (like G to G7) when its extra note is faintly there
+ {const A=m=>act[m-21]||0,lo0=ms[0],hi0=ms[ms.length-1],have=new Set(best.iv);let up=null,uv=0;
+  const tn=ms.filter(m=>best.iv.includes((m-best.r+12)%12)),rf=tn.length?tn.reduce((a,m)=>a+A(m),0)/tn.length:1;
+  for(const [suf,iv] of CHT){if(iv.length!==best.iv.length+1||!best.iv.every(i=>iv.includes(i))||suf.includes('9'))continue;
+   const x=iv.find(i=>!have.has(i)),pc=(best.r+x)%12;let v=0;for(let p=lo0;p<=hi0+5;p++)if(p%12===pc)v=Math.max(v,A(p));
+   if(v>=0.3&&v>=0.4*rf&&v>uv){uv=v;up={r:best.r,suf,iv,score:best.score}}}
+  if(up)best=up}
+ const pcs=best.iv.map(i=>(best.r+i)%12),A=m=>act[m-21]||0,out=new Set(ms);
+ const lo=ms[0],hi=ms[ms.length-1];
+ for(const pc of pcs){if(ms.some(m=>m%12===pc))continue;
+  let bp=-1,bv=0;for(let p=Math.max(21,lo-5);p<=Math.min(108,hi+5);p++)if(p%12===pc&&A(p)>bv){bv=A(p);bp=p}
+  if(bp>0&&bv>=0.08)out.add(bp)}
+ const tones=ms.filter(m=>pcs.includes(m%12)),ref=tones.length?tones.reduce((a,m)=>a+A(m),0)/tones.length:0;
+ for(const m of ms)if(!pcs.includes(m%12)&&m!==hi&&A(m)<0.5*ref)out.delete(m);
+ const res=[...out].sort((a,b)=>a-b);
+ let name=chordLabel(best,res[0]%12,0);
+ if(best.iv.length===3&&best.iv.includes(7)&&!res.some(m=>[(best.r+3)%12,(best.r+4)%12].includes(m%12))&&!best.suf.startsWith('sus')&&!best.suf.startsWith('dim'))name=chordLabel({...best,suf:'5',iv:[0,7]},res[0]%12,0);
+ return{ms:res,name,best};
 }
 function chordEvents(q,fifths){
  const on=[...new Set(q.map(o=>o.s))].sort((a,b)=>a-b),out=[];let prev=null;
@@ -865,7 +905,19 @@ function polyNotes(out,sens){
  const ns=ev.filter(n=>keep.has(n)&&n.durationSeconds>=0.05).map(n=>({t:n.startTimeSeconds,end:n.startTimeSeconds+n.durationSeconds,m:n.pitchMidi})).sort((a,b)=>a.t-b.t||a.m-b.m);
  // notes struck together rarely start on the exact same frame: line them up
  let c0=-1;for(const n of ns){if(c0<0||n.t-c0>0.035)c0=n.t;else n.t=c0}
- return ns;
+ // check each group of notes struck together against the chord library
+ const fps=22050/256,F=out.frames,groups={};ns.forEach(n=>{(groups[n.t]=groups[n.t]||[]).push(n)});
+ let res=[];
+ for(const k of Object.keys(groups)){const g=groups[k];
+  if(g.length<2||!F||!F.length){res.push(...g);continue}
+  const t=+k,ends=g.map(n=>n.end).sort((a,b)=>a-b),e=ends[ends.length>>1];
+  const f0=Math.max(0,Math.round(t*fps)+1),f1=Math.min(F.length,Math.max(f0+2,Math.round(e*fps)));
+  const act=new Array(88).fill(0);for(let f=f0;f<f1;f++)for(let b=0;b<88;b++)act[b]+=F[f][b];for(let b=0;b<88;b++)act[b]/=(f1-f0);
+  const sn=snapChord(act,[...new Set(g.map(n=>n.m))].sort((a,b)=>a-b));
+  res.push(...g.filter(n=>sn.ms.includes(n.m)));
+  sn.ms.filter(m=>!g.some(n=>n.m===m)).forEach(m=>res.push({t,end:e,m}));
+ }
+ return res.sort((a,b)=>a.t-b.t||a.m-b.m);
 }
 /* ---------- rendering ---------- */
 function render(text){
@@ -1020,10 +1072,11 @@ async function livePolyStep(m){
   const amp={};if(cnt){const mx=Math.max(...av)/cnt;for(let b=0;b<88;b++){const v=av[b]/cnt;if(v>=0.3&&v>=mx*0.35)amp[b+21]=v}}
   const all=Object.keys(amp).map(Number).sort((a,b)=>a-b);
   // drop faint overtones of lower notes
-  const ms=all.filter(p=>!all.some(q=>[12,19,24,28,31].includes(p-q)&&amp[p]<0.7*amp[q]));
+  let ms=all.filter(p=>!all.some(q=>[12,19,24,28,31].includes(p-q)&&amp[p]<0.7*amp[q]));
+  const avg=av.map(v=>cnt?v/cnt:0),sn=snapChord(avg,ms);ms=sn.ms;
   if(ms.length){polyAt=tNow;livePoly.push([tNow,ms])}
   if(ms.length>=2){r.chordAt=tNow;$('tmeter').classList.remove('on');
-   $('note').textContent=ms.length>=3?(chordName(ms,0)||nameOf(ms[0])):ms.map(nameOf).join(' ');
+   $('note').textContent=sn.name||chordName(ms,0)||ms.map(nameOf).join(' ');
    $('cents').textContent=ms.length>1?ms.map(nameOf).join(' · '):''}
  }catch(e){}finally{r.busy=false}
 }
