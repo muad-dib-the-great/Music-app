@@ -140,6 +140,7 @@ footer{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);display
       <select id="mode"><option value="poly">Chords and melody</option><option value="mono">Single melody</option></select></label>
      <label class="f">Instrument
       <select id="inst"><option value="piano">Piano or keyboard</option><option value="guitar">Guitar</option><option value="bass">Bass guitar</option><option value="voice">Voice</option><option value="other">Something else</option></select></label>
+     <label class="chk"><input type="checkbox" id="only" checked> Only this instrument</label>
      <label class="chk"><input type="checkbox" id="click"> Click track</label>
      <label class="chk"><input type="checkbox" id="countin" checked> Count in</label>
     </div>
@@ -210,8 +211,8 @@ footer{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);display
    <div><h3>Hear it back</h3><p>Play sheet uses real recorded piano, guitar, bass or choir sounds to match your instrument. "Something else" plays a plain tone.</p></div>
   </div>
   <footer>
-   <p class="sample">Instrument sounds come from the FluidR3 GM SoundFont, licensed CC BY 3.0, via the midi-js-soundfonts project.</p>
-   <p class="sample" id="ver">Version 14</p>
+   <p class="sample">Instrument sounds come from the FluidR3 GM SoundFont, licensed CC BY 3.0, via the midi-js-soundfonts project. Notes are found with Spotify's Basic Pitch model, and other sounds are recognised with Google's YAMNet model, both Apache 2.0.</p>
+   <p class="sample" id="ver">Version 15</p>
   </footer>
  </div>
 </main>
@@ -929,9 +930,37 @@ async function runModel(buf){
  $('prog').style.width='0';
  return{frames:fr,onsets:on,contours:co};
 }
-function polyNotes(out,sens){
+
+// sort notes by how they sound: a struck or plucked note starts hard and holds steady,
+// a sung or bowed note wobbles and the note finder chops it into a run of short pieces
+function timbreFilter(ev,inst){
+ ev=ev.slice().sort((a,b)=>a.pitchMidi-b.pitchMidi||a.startTimeSeconds-b.startTimeSeconds);
+ const chains=[];let cur=null;
+ for(const n of ev){
+  if(cur&&cur.p===n.pitchMidi&&n.startTimeSeconds-cur.end<0.04){cur.ns.push(n);cur.end=Math.max(cur.end,n.startTimeSeconds+n.durationSeconds)}
+  else{cur={p:n.pitchMidi,ns:[n],end:n.startTimeSeconds+n.durationSeconds};chains.push(cur)}}
+ for(const c of chains){const k=c.ns.length,md=c.ns.reduce((x,n)=>x+n.durationSeconds,0)/k;
+  const sus=k>=2&&md<0.25&&(k>=3||c.ns.some(n=>n.wob>8));c.sus=sus;c.ns.forEach(n=>n.sus=sus)}
+ if(inst==='piano'||inst==='guitar'||inst==='bass')return{ev:ev.filter(n=>!n.sus&&n.wob<30)};
+ if(inst!=='voice')return{ev};
+ // a voice sings one note at a time: join the chopped pieces, leave out chords, keep the line that sounds most like singing
+ let vs=chains.map(c=>c.ns.length>1?{...c.ns[0],durationSeconds:c.end-c.ns[0].startTimeSeconds,amplitude:Math.max(...c.ns.map(n=>n.amplitude)),wob:Math.max(...c.ns.map(n=>n.wob)),sus:c.sus}:c.ns[0]);
+ vs=vs.filter(n=>!(n.att>0.7&&!n.sus&&vs.filter(o=>Math.abs(o.startTimeSeconds-n.startTimeSeconds)<0.05&&o.att>0.7).length>=3));
+ const sc=n=>n.amplitude+(n.sus||n.wob>8?0.3:0)+0.002*n.pitchMidi;
+ vs.sort((a,b)=>sc(b)-sc(a));const kept=[];
+ for(const n of vs){const a=n.startTimeSeconds,b=a+n.durationSeconds;
+  if(kept.some(o=>{const ov=Math.min(b,o.startTimeSeconds+o.durationSeconds)-Math.max(a,o.startTimeSeconds);return ov>0.5*Math.min(n.durationSeconds,o.durationSeconds)}))continue;kept.push(n)}
+ return{mono:true,ns:kept.filter(n=>n.durationSeconds>=0.06).map(n=>({t:n.startTimeSeconds,end:n.startTimeSeconds+n.durationSeconds,m:n.pitchMidi})).sort((a,b)=>a.t-b.t)};
+}
+function polyNotes(out,sens,noTF){
  const L=BasicPitchLib;
- let ev=L.noteFramesToTime(L.addPitchBendsToNoteEvents(out.contours,L.outputToNotesPoly(out.frames,out.onsets,0.65-0.35*sens,0.45-0.25*sens,5)));
+ const fev=L.addPitchBendsToNoteEvents(out.contours,L.outputToNotesPoly(out.frames,out.onsets,0.65-0.35*sens,0.45-0.25*sens,5));
+ let ev=L.noteFramesToTime(fev);
+ // how each note sounds: how hard it starts, and how much its pitch wobbles (in cents)
+ ev.forEach((n,i)=>{const f=fev[i],b=f.pitchMidi-21;let att=0;for(let k=Math.max(0,f.startFrame-1);k<=Math.min(out.onsets.length-1,f.startFrame+2);k++)att=Math.max(att,out.onsets[k][b]);
+  const pb=(f.pitchBends||[]).slice(2),mu=pb.reduce((x,y)=>x+y,0)/Math.max(1,pb.length);n.att=att;n.wob=pb.length>3?Math.sqrt(pb.reduce((x,y)=>x+(y-mu)*(y-mu),0)/pb.length)*33.3:0});
+ window._dbgEv=ev;
+ if($('only').checked&&!noTF){const r=timbreFilter(ev,$('inst').value);if(r.mono)return r.ns;ev=r.ev}
  // a held note often gets re-detected when another note starts on top of it: join those back up
  ev.sort((a,b)=>a.startTimeSeconds-b.startTimeSeconds);
  const lastBy={},drop=new Set();
@@ -964,12 +993,71 @@ function polyNotes(out,sens){
  }
  return res.sort((a,b)=>a.t-b.t||a.m-b.m);
 }
+
+/* ---------- sound recognizer (YAMNet, Apache-2.0) used to keep only the chosen instrument ---------- */
+const YAM_URL=window.YAM_URL||'model/yamnet.json';
+let yam=null,sounds=null;
+async function getYam(){
+ if(yam)return yam;
+ await getModel();
+ let spec,buf;
+ if(window.YAM_JS){await loadScript(window.YAM_JS);spec=window.YAM_MODEL.spec;const raw=atob(window.YAM_MODEL.w);buf=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)buf[i]=raw.charCodeAt(i);buf=buf.buffer}
+ else{spec=await (await fetch(YAM_URL)).json();buf=await (await fetch(YAM_URL.replace(/\.json$/,'.bin'))).arrayBuffer()}
+ const T=e=>{let a;if(e.q){const q=new Uint8Array(buf,e.off,e.n),mn=new Float32Array(buf,e.mn,e.ch),sc=new Float32Array(buf,e.sc,e.ch),c=e.ch;a=new Float32Array(e.n);for(let i=0;i<e.n;i++){const k=i%c;a[i]=mn[k]+q[i]*sc[k]}}else a=new Float32Array(buf.slice(e.off,e.off+4*e.n));return tf.tensor(a,e.shape)};
+ const L=spec.map(l=>({t:l.t,s:l.s,k:T(l.k),b:T(l.b)}));
+ // mel filters as YAMNet expects: 64 bands from 125 to 7500 Hz over a 512-point FFT at 16 kHz
+ const m2=h=>1127*Math.log(1+h/700),e0=m2(125),e1=m2(7500),M=new Float32Array(257*64);
+ for(let i=1;i<257;i++){const sm=m2(i*8000/256);for(let j=0;j<64;j++){const l=e0+(e1-e0)*j/65,c=e0+(e1-e0)*(j+1)/65,u=e0+(e1-e0)*(j+2)/65;M[i*64+j]=Math.max(0,Math.min((sm-l)/(c-l),(u-sm)/(u-c)))}}
+ const win=new Float32Array(400);for(let i=0;i<400;i++)win[i]=0.5-0.5*Math.cos(2*Math.PI*i/400);
+ yam={L,M:tf.tensor2d(M,[257,64]),win};return yam;
+}
+async function soundScores(x){
+ const Y=await getYam();
+ let n=x.length;const need=15360+240;if(n<need){const y=new Float32Array(need);y.set(x);x=y;n=need}
+ const nf=1+Math.floor((n-400)/160);
+ const fb=new Float32Array(nf*512);for(let f=0;f<nf;f++){const o=f*160,d=f*512;for(let i=0;i<400;i++)fb[d+i]=x[o+i]*Y.win[i]}
+ const lm=tf.tidy(()=>tf.log(tf.matMul(tf.abs(tf.spectral.rfft(tf.tensor2d(fb,[nf,512]))),Y.M).add(0.001)));
+ const starts=[];for(let st=0;st+96<=nf;st+=48)starts.push(st);
+ const out=[];
+ for(let i=0;i<starts.length;i+=8){
+  const part=starts.slice(i,i+8);
+  const pr=tf.tidy(()=>{let h=tf.stack(part.map(st=>lm.slice([st,0],[96,64]))).expandDims(3);
+   for(const l of Y.L){
+    if(l.t==='dense')return tf.sigmoid(tf.matMul(h.mean([1,2]),l.k).add(l.b));
+    h=(l.t==='dw'?tf.depthwiseConv2d(h,l.k,l.s,'same'):tf.conv2d(h,l.k,l.s,'same')).add(l.b).relu()}});
+  const a=await pr.data();pr.dispose();
+  part.forEach((st,j)=>out.push({t0:st*0.01,t1:st*0.01+0.96,p:a.subarray(j*521,(j+1)*521)}));
+  await new Promise(r=>setTimeout(r,0));
+ }
+ lm.dispose();return out;
+}
+const R=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);
+const FAM={piano:[147,148,149,150,151,152,153,155],guitar:[134,135,136,138,139,140,142,143,144,145,146],bass:[137,189],voice:[24,25,26,27,28,29,30,31,32,33,249],
+ strings:R(184,190),wind:R(180,183).concat(R(191,198)),drums:R(156,179)};
+FAM.bass=FAM.bass.concat([134]);
+const OTHER=R(0,23).concat(R(36,131),R(277,493),R(507,520));
+// for each stretch of the recording: does it sound like the chosen instrument, or like something else?
+function soundOK(p,inst){
+ const mx=ix=>{let v=0;for(const i of ix)if(p[i]>v)v=p[i];return v};
+ const other=mx(OTHER),music=Math.max(p[132],p[133],mx(R(134,276)),mx(FAM.voice));
+ if(other>0.3&&other>1.5*music)return false;
+ if(inst==='other')return true;
+ const mine=mx(FAM[inst]);let rival=0;
+ for(const f in FAM)if(f!==inst&&!(inst==='bass'&&f==='guitar')&&!(inst==='guitar'&&f==='bass'))rival=Math.max(rival,mx(FAM[f]));
+ return !(rival>0.5&&mine<0.03);
+}
+function soundFilter(ns){
+ if(!$('only').checked||!sounds||!sounds.length)return ns;
+ const inst=$('inst').value,ok=sounds.map(s=>soundOK(s.p,inst));
+ return ns.filter(n=>{const a=n.t+0.02,b=Math.min(n.end,n.t+0.4);let hit=false,any=false;
+  sounds.forEach((s,i)=>{if(s.t1>a&&s.t0<b){any=true;if(ok[i])hit=true}});return hit||!any});
+}
 /* ---------- rendering ---------- */
 function render(text){
  if(!window.ABCJS){$('sheet').textContent='The notation library did not load. Check your connection and reload.';return}
  vis=window.ABCJS.renderAbc('sheet',text,{responsive:'resize',add_classes:true,paddingleft:0,paddingright:0,foregroundColor:'#111'})[0];
 }
-const INST={piano:[21,108],guitar:[40,88],bass:[28,67],voice:[36,84],other:[21,108]};
+const INST={piano:[21,108],guitar:[40,88],bass:[28,67],voice:[40,84],other:[21,108]};
 function cleanNotes(ns){
  const [lo,hi]=INST[$('inst').value]||INST.other;
  return ns.filter(o=>o.m>=lo&&o.m<=hi&&!(clickTimes&&o.m>=90&&o.end-o.t<0.2&&clickTimes.some(c=>Math.abs(c-o.t)<0.06)));
@@ -983,7 +1071,10 @@ function update(){
  const poly=$('mode').value==='poly';
  if(!fixedNotes&&(poly?!bpOut:!frames))return;
  const sens=+$('sens').value;
- notes=fixedNotes?fixedNotes.map(o=>({...o})):cleanNotes(poly?polyNotes(bpOut,sens):segment(frames,sens));
+ leftOut=0;
+ if(fixedNotes)notes=fixedNotes.map(o=>({...o}));
+ else{notes=soundFilter(cleanNotes(poly?polyNotes(bpOut,sens):segment(frames,sens)));
+  if($('only').checked){const all=cleanNotes(poly?polyNotes(bpOut,sens,true):segment(frames,sens));leftOut=all.filter(a=>!notes.some(n=>n.m===a.m&&n.t<a.end+0.05&&n.end>a.t-0.05)).length}}
  const per=+$('grid').value;
  if($('auto').checked)$('bpm').value=guessTempo(notes);
  const bpm=Math.min(240,Math.max(30,+$('bpm').value||100));
@@ -994,7 +1085,7 @@ function update(){
  abcText=r.abc;abcEdited=false;$('abc').value=abcText;render(abcText);
  const lo=notes.length?nameOf(Math.min(...notes.map(o=>o.m))):'–',hi=notes.length?nameOf(Math.max(...notes.map(o=>o.m))):'–';
  $('meta').innerHTML='';
- [['Notes',notes.length],['Key',r.key.label],['Tempo',bpm+' BPM'],['Range',lo+' to '+hi]].forEach(([k,v])=>{const s=document.createElement('span');s.textContent=k+' ';const b=document.createElement('b');b.textContent=v;s.append(b);$('meta').append(s)});
+ [['Notes',notes.length],['Key',r.key.label],['Tempo',bpm+' BPM'],['Range',lo+' to '+hi]].concat(leftOut?[['Left out',leftOut+' other sounds']]:[]).forEach(([k,v])=>{const s=document.createElement('span');s.textContent=k+' ';const b=document.createElement('b');b.textContent=v;s.append(b);$('meta').append(s)});
  if(!notes.length)$('status').textContent='No clear notes found. Try playing louder or raising the sensitivity.';
  drawTrack();scrollRoll();
 }
@@ -1054,21 +1145,23 @@ async function to16k(buf){
  const src=off.createBufferSource();src.buffer=buf;const hp=off.createBiquadFilter();hp.type='highpass';hp.frequency.value=60;src.connect(hp);hp.connect(off.destination);src.start();
  const r=await off.startRendering();return r.getChannelData(0);
 }
-let srcLabel='';
+let srcLabel='',leftOut=0;
 async function analyseFor(mode){
  if(!srcBuf)return;
  if(mode==='poly'&&!bpOut){try{bpOut=await runModel(srcBuf)}catch(e){$('status').textContent='The chord model could not load, so this uses Single melody. Check your connection and try again.';$('mode').value='mono';mode='mono'}}
  if(mode==='mono'&&!frames){$('status').textContent='Finding notes in '+srcLabel+'…';frames=await analyse(audio16)}
+ if($('only').checked&&!sounds&&audio16){$('status').textContent='Checking which sounds are your instrument…';
+  try{sounds=await soundScores(audio16)}catch(e){console.log('sound check failed',e);sounds=[]}}
 }
 async function process(buf,label,demo,opt){
  fixedNotes=null;gridT0=opt&&opt.t0!=null?opt.t0:null;clickTimes=opt&&opt.clicks||null;
- live=[];srcBuf=buf;srcLabel=label;bpOut=null;frames=null;
+ live=[];srcBuf=buf;srcLabel=label;bpOut=null;frames=null;sounds=null;
  $('status').textContent='Finding notes in '+label+'…';
  audio16=await to16k(buf);
  await analyseFor($('mode').value);
  isDemo=!!demo;$('samplenote').style.display=demo?'':'none';
  update();
- if(notes.length)$('status').textContent=demo?'Sample loaded. Press Record and play, then press Stop.':'Done. '+notes.length+' notes from '+label+'. Adjust the settings below if the rhythm looks off.';
+ if(notes.length)$('status').textContent=demo?'Sample loaded. Press Record and play, then press Stop.':'Done. '+notes.length+' notes from '+label+'.'+(leftOut?' Left out '+leftOut+' that did not sound like '+instName()+'.':'')+' Adjust the settings below if the rhythm looks off.';
 }
 if(matchMedia('(pointer:coarse)').matches)$('capl').hidden=false;
 const onFile=async e=>{
@@ -1190,6 +1283,8 @@ let lastW=0;const sro=new ResizeObserver(()=>{const w=$('sheet').clientWidth<560
 $('sens').addEventListener('input',update);
 $('bpm').addEventListener('change',()=>{$('auto').checked=false;update()});
 $('auto').addEventListener('change',update);
+const instName=()=>({piano:'a piano',guitar:'a guitar',bass:'a bass guitar',voice:'a voice',other:'an instrument'})[$('inst').value]||'your instrument';
+$('only').addEventListener('change',async()=>{await analyseFor($('mode').value);update();if(notes.length)$('status').textContent='Done. '+notes.length+' notes.'+(leftOut?' Left out '+leftOut+' that did not sound like '+instName()+'.':'')});
 $('mode').addEventListener('change',async()=>{await analyseFor($('mode').value);update();if(notes.length)$('status').textContent='Done. '+notes.length+' notes.'});
 $('abc').addEventListener('input',()=>{abcText=$('abc').value;abcEdited=true;render(abcText)});
 
@@ -1293,7 +1388,7 @@ $('libsave').addEventListener('click',()=>{
 });
 function libLoad(it){
  stopPlay();SETS.forEach(k=>{if(it.set[k]!=null)$(k).value=it.set[k]});$('auto').checked=false;
- fixedNotes=it.notes;gridT0=it.t0;clickTimes=null;srcBuf=null;bpOut=null;frames=null;audio16=null;live=[];
+ fixedNotes=it.notes;gridT0=it.t0;clickTimes=null;srcBuf=null;bpOut=null;frames=null;audio16=null;sounds=null;live=[];
  $('samplenote').style.display='none';update();
  if(it.abc){$('abc').value=it.abc;abcText=it.abc;abcEdited=true;render(it.abc)}
  $('status').textContent='Opened "'+(it.title||'Untitled')+'" from your library.';scrollTo({top:0,behavior:'smooth'});
