@@ -150,7 +150,7 @@ input[type=text]{min-height:44px;border-radius:10px;border:1px solid var(--line)
   </div>
   <div class="paper"><div id="sheet"></div></div>
   <div class="meta" id="meta"></div>
-  <div class="sample" id="ver" style="float:right">Version 10</div>
+  <div class="sample" id="ver" style="float:right">Version 11</div>
   <div class="sample" id="samplenote">Showing the sample: a short synthesized tune with chords, transcribed by the same steps as your recordings.</div>
   <details>
    <summary>Edit the notation (ABC text)</summary>
@@ -166,8 +166,10 @@ input[type=text]{min-height:44px;border-radius:10px;border:1px solid var(--line)
    <div><h3>Chords or a single tune</h3><p>"Chords and melody" uses a small AI model that runs on your device and hears several notes at once. "Single melody" is quicker for one line.</p></div>
    <div><h3>Turn on the click track</h3><p>Set the tempo, tick Click track and play along. The rhythm then lines up with the beat exactly. Headphones keep the click out of the recording.</p></div>
    <div><h3>Quiet room, close mic</h3><p>Background noise can add stray notes. Lower the sensitivity if it does, raise it if soft notes go missing.</p></div>
+   <div><h3>Hear it back</h3><p>Play sheet uses real recorded piano, guitar, bass or choir sounds, matching the Instrument you picked. "Something else" plays a plain tone.</p></div>
    <div><h3>No mic here?</h3><p>Some views block the microphone. Record on your phone's voice memo app and upload the file instead.</p></div>
   </div>
+  <p class="sample">Instrument sounds come from the FluidR3 GM SoundFont, licensed CC BY 3.0, via the midi-js-soundfonts project.</p>
  </div>
 </main>
 <script src="abcjs-basic-min.js"></script>
@@ -1138,6 +1140,7 @@ let taps=[];
 $('tap').addEventListener('click',()=>{const n=performance.now();if(taps.length&&n-taps[taps.length-1]>2000)taps=[];taps.push(n);taps=taps.slice(-6);
  if(taps.length>=2){const iv=(taps[taps.length-1]-taps[0])/(taps.length-1);$('bpm').value=Math.round(60000/iv);$('auto').checked=false;update()}});
 ['inst','key','tr'].forEach(id=>$(id).addEventListener('change',update));
+$('inst').addEventListener('change',()=>{if(SFN[$('inst').value])getSamples($('inst').value).catch(()=>{})});
 $('title').addEventListener('change',update);
 let lastW=0;const sro=new ResizeObserver(()=>{const w=$('sheet').clientWidth<560;if(w!==lastW){lastW=w;update()}});sro.observe($('sheet'));
 ['sens','grid','meter','staff'].forEach(id=>$(id).addEventListener('change',update));
@@ -1148,19 +1151,41 @@ $('mode').addEventListener('change',async()=>{await analyseFor($('mode').value);
 $('abc').addEventListener('input',()=>{abcText=$('abc').value;abcEdited=true;render(abcText)});
 
 let playing=null;
+// recorded instrument samples (FluidR3 GM SoundFont), every third note, pitched to fill the gaps
+const SF_BASE=window.SF_BASE||'sf/',SFN={piano:'piano',guitar:'guitar',bass:'bass guitar',voice:'voice'},sfCache={};
+function getSamples(inst){
+ if(sfCache[inst])return sfCache[inst];
+ sfCache[inst]=(async()=>{
+  if(!(window.SF&&window.SF[inst]))await loadScript(SF_BASE+inst+'.js');
+  const src=window.SF[inst],ac=getCtx(),out={};
+  await Promise.all(Object.keys(src).map(async k=>{const b64=src[k].split(',')[1],raw=atob(b64),u=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)u[i]=raw.charCodeAt(i);out[k]=await ac.decodeAudioData(u.buffer)}));
+  return out})();
+ sfCache[inst].catch(()=>{delete sfCache[inst]});
+ return sfCache[inst];
+}
+function playSample(ac,smp,m,s,e,inst){
+ let k=null;for(const key of Object.keys(smp))if(k===null||Math.abs(key-m)<Math.abs(k-m))k=+key;
+ const src=ac.createBufferSource(),gn=ac.createGain(),rel=inst==='voice'?0.25:0.18,vol=inst==='bass'?0.9:inst==='voice'?0.45:0.6;
+ src.buffer=smp[k];src.playbackRate.value=2**((m-k)/12);
+ gn.gain.setValueAtTime(vol,s);gn.gain.setValueAtTime(vol,Math.max(s,e-0.01));gn.gain.linearRampToValueAtTime(0,e+rel);
+ src.connect(gn);gn.connect(ac.destination);src.start(s);src.stop(e+rel+0.02);src._end=e+rel;playing.push(src);
+}
 function stopPlay(){if(timer){try{timer.stop()}catch(e){}timer=null;document.querySelectorAll('#sheet .hl').forEach(e=>e.classList.remove('hl'))}
  if(playing){ph=null;playing.forEach(n=>{try{n.stop()}catch(e){}});playing=null;$('play').textContent='Play sheet';$('playrec').textContent='Play recording';return true}return false}
-$('play').addEventListener('click',()=>{
+$('play').addEventListener('click',async()=>{
  if(stopPlay())return;if(!qShown||!qShown.length)return;
- const sp=+$('speed').value||1,ac=getCtx(),bpm=+$('bpm').value||100,g=60/bpm/+$('grid').value/sp,t0=ac.currentTime+0.1;playing=[];
+ const ac=getCtx(),inst=$('inst').value;let smp=null;
+ if(SFN[inst]){if(!sfCache[inst])$('status').textContent='Loading the '+SFN[inst]+' sound…';$('play').disabled=true;try{smp=await getSamples(inst)}catch(e){$('status').textContent='The '+SFN[inst]+' sound could not load, so a plain tone is used.'}$('play').disabled=false;if(smp)$('status').textContent='Playing with the '+SFN[inst]+' sound.'}else $('status').textContent='Playing with a plain tone.';
+ const sp=+$('speed').value||1,bpm=+$('bpm').value||100,g=60/bpm/+$('grid').value/sp,t0=ac.currentTime+0.1;playing=[];
  if(window.ABCJS&&vis&&!abcEdited){try{timer=new ABCJS.TimingCallbacks(vis,{qpm:bpm*sp,eventCallback:ev=>{document.querySelectorAll('#sheet .hl').forEach(e=>e.classList.remove('hl'));if(!ev)return;(ev.elements||[]).forEach(a=>(a||[]).forEach(el=>el&&el.classList&&el.classList.add('hl')))}});setTimeout(()=>timer&&timer.start(),100)}catch(e){timer=null}}
  for(const o of qShown){
   const f=440*2**((o.m-69)/12),s=t0+o.s*g,e=t0+(o.st?o.s+Math.max(0.5,(o.e-o.s)*0.4):o.e)*g;
+  if(smp){playSample(ac,smp,o.m,s,e,inst);continue}
   const os=ac.createOscillator(),gn=ac.createGain();os.type='triangle';os.frequency.value=f;
   gn.gain.setValueAtTime(0,s);gn.gain.linearRampToValueAtTime(0.3,s+0.01);gn.gain.exponentialRampToValueAtTime(0.05,Math.max(s+0.05,e));gn.gain.linearRampToValueAtTime(0,e+0.05);
-  os.connect(gn);gn.connect(ac.destination);os.start(s);os.stop(e+0.06);playing.push(os);
+  os.connect(gn);gn.connect(ac.destination);os.start(s);os.stop(e+0.06);os._end=e+0.06;playing.push(os);
  }
- const last=playing[playing.length-1];last.onended=()=>{if(playing&&playing.includes(last))stopPlay()};
+ const last=playing.reduce((a,b)=>(b._end||0)>(a._end||0)?b:a,playing[0]);if(last)last.onended=()=>{if(playing&&playing.includes(last))stopPlay()};
  $('play').textContent='Stop';startHead('sheet',0,g);
 });
 $('playrec').addEventListener('click',()=>{
