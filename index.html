@@ -43,8 +43,11 @@ button:focus-visible,.btn:focus-within,select:focus-visible,input:focus-visible{
 [hidden]{display:none!important}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .trackbox{margin-top:22px;background:var(--panel2);border-radius:12px;padding:8px;position:relative}
-#track{display:block;width:100%;height:150px}
-.trackbox span{position:absolute;left:16px;top:10px;font-size:13px;color:#8d94a3}
+#rollwrap{height:300px;overflow-y:auto;border-radius:8px;overscroll-behavior:contain}
+#track{display:block;width:100%}
+#chordstrip{position:relative;height:30px;margin:2px 0 6px}
+#chordstrip span{position:absolute;top:4px;transform:translateX(-2px);font:700 15px Alegreya,Georgia,serif;color:#f2c14e;white-space:nowrap}
+.tl{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:#8d94a3;padding:2px 6px 0}.tl i{font-style:normal;color:#f2c14e}.tl b{font-weight:400;color:#e0283f}
 main .tools{display:flex;flex-wrap:wrap;gap:14px 20px;align-items:end;padding-bottom:18px;border-bottom:1px solid var(--line)}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
 select,input[type=number]{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--ink);padding:0 10px}
@@ -88,7 +91,7 @@ textarea{width:100%;min-height:180px;font:14px/1.5 ui-monospace,Menlo,monospace;
    </div>
   </div>
   <div id="msg"></div>
-  <div class="trackbox"><span id="tracklbl">Pitch over time</span><canvas id="track"></canvas></div>
+  <div class="trackbox"><div class="tl"><span>Piano roll: every key, A0 to C8. Scroll to see more.</span><span><b>■</b> single notes &nbsp; <i>■</i> chords</span></div><div id="chordstrip" aria-label="Chord names"></div><div id="rollwrap"><canvas id="track"></canvas></div></div>
  </div>
 </header>
 <main class="band">
@@ -689,6 +692,24 @@ function spell(m,fifths){
 }
 function abcPitch(sp){let L=LET[sp.s];if(sp.o>=5){L=L.toLowerCase()+"'".repeat(sp.o-5)}else{L=L+','.repeat(Math.max(0,4-sp.o))}return L}
 
+/* ---------- chord names ---------- */
+const CHT=[['',[0,4,7]],['m',[0,3,7]],['7',[0,4,7,10]],['maj7',[0,4,7,11]],['m7',[0,3,7,10]],['dim',[0,3,6]],['m7♭5',[0,3,6,10]],['aug',[0,4,8]],['sus4',[0,5,7]],['sus2',[0,2,7]],['6',[0,4,7,9]],['m6',[0,3,7,9]]];
+function chordName(ms,fifths){
+ const pcs=[...new Set(ms.map(m=>((m%12)+12)%12))];if(pcs.length<3)return null;
+ const bass=((Math.min(...ms)%12)+12)%12;let best=null;
+ for(const r of pcs)for(const [suf,iv] of CHT){const need=iv.map(i=>(r+i)%12);if(!need.every(p=>pcs.includes(p)))continue;
+  const extra=pcs.length-need.length,score=need.length*2-extra*3+(r===bass?1:0);if(!best||score>best.score)best={r,suf,score}}
+ if(!best||best.score<4)return null;
+ const sp=spell(best.r+60,fifths),nm=n=>LET[n.s]+(n.a===1?'#':n.a===-1?'b':'');
+ let name=nm(sp)+best.suf;
+ if(bass!==best.r){name+='/'+nm(spell(bass+60,fifths))}
+ return name;
+}
+function chordEvents(q,fifths){
+ const on=[...new Set(q.map(o=>o.s))].sort((a,b)=>a-b),out=[];let prev=null;
+ for(const s of on){const snd=q.filter(o=>o.s<=s&&o.e>s).map(o=>o.m),nm=chordName(snd,fifths);if(nm&&nm!==prev)out.push({s,name:nm});if(nm)prev=nm}
+ return out;
+}
 /* ---------- ABC writer ---------- */
 const OK=[32,24,16,12,8,6,4,3,2,1];
 function pieces(start,len,beat){
@@ -702,8 +723,8 @@ function pieces(start,len,beat){
 }
 // Slice the voice at every attack and release: each slice is a note, a chord or a rest.
 // Notes still sounding into the next slice are tied, so held notes carry on under moving ones.
-function voiceBars(vn,total,bar,beat,fifths,unit){
- const B=new Set([0,total]);for(let b=bar;b<total;b+=bar)B.add(b);
+function voiceBars(vn,total,bar,beat,fifths,unit,sym){
+ sym=sym||{};const B=new Set([0,total]);for(let b=bar;b<total;b+=bar)B.add(b);Object.keys(sym).forEach(k=>{if(+k<total)B.add(+k)});
  vn.forEach(o=>{B.add(o.s);B.add(Math.min(o.e,total))});
  const bs=[...B].sort((a,b)=>a-b),bars=[];
  for(let b=0;b<total/bar;b++)bars.push({str:'',acc:{},rest:true});
@@ -727,13 +748,15 @@ function voiceBars(vn,total,bar,beat,fifths,unit){
    const dd=d*unit;tok+=dd===1?'':dd;
    if(snd.length===1&&(!last||snd[0].e>z))tok+='-';
    if(stac&&k===0)tok='.'+tok;
+   if(k===0&&sym[a]){tok='"'+sym[a]+'"'+tok;BR.rest=false}
    const gap=p%beat===0||d>=beat;
    BR.str+=(gap&&BR.str?' ':'')+tok;
   });
  }
  return bars.map(b=>b.rest?'z'+(bar*unit):b.str);
 }
-function buildABC(q,bpm,meter,staff,per){
+function buildABC(q,bpm,meter,staff,per,chs){
+ const sym={};(chs||[]).forEach(c=>sym[c.s]=c.name);
  const unit=8/per; // ABC unit is 1/32
  const key=findKey(q);
  const [num,den]=meter.split('/').map(Number);
@@ -746,11 +769,11 @@ function buildABC(q,bpm,meter,staff,per){
  const narrow=(typeof document!=="undefined"&&document.getElementById("sheet").clientWidth<560),perLine=narrow?(num>=4?2:3):(num>=4?4:6);
  if(mode==='grand'){
   head.push('%%score {RH | LH}','V:RH clef=treble','V:LH clef=bass','K:'+key.name);
-  const rh=voiceBars(q.filter(o=>o.m>=60),total,bar,beat,key.fifths,unit),lh=voiceBars(q.filter(o=>o.m<60),total,bar,beat,key.fifths,unit);
+  const rh=voiceBars(q.filter(o=>o.m>=60),total,bar,beat,key.fifths,unit,sym),lh=voiceBars(q.filter(o=>o.m<60),total,bar,beat,key.fifths,unit);
   for(let i=0;i<rh.length;i+=perLine){lines.push('[V:RH] '+rh.slice(i,i+perLine).join(' | ')+' |'+(i+perLine>=rh.length?']':''));lines.push('[V:LH] '+lh.slice(i,i+perLine).join(' | ')+' |'+(i+perLine>=lh.length?']':''))}
  }else{
   head.push('K:'+key.name+(mode==='bass'?' clef=bass':''));
-  const v=voiceBars(q,total,bar,beat,key.fifths,unit);
+  const v=voiceBars(q,total,bar,beat,key.fifths,unit,sym);
   for(let i=0;i<v.length;i+=perLine)lines.push(v.slice(i,i+perLine).join(' | ')+' |'+(i+perLine>=v.length?']':''));
  }
  return{abc:head.join('\n')+'\n'+lines.join('\n')+'\n',key,mode};
@@ -812,34 +835,62 @@ function update(){
  if($('auto').checked)$('bpm').value=guessTempo(notes);
  const bpm=Math.min(240,Math.max(30,+$('bpm').value||100));
  quant=poly?quantizeAll(notes,bpm,per):quantize(notes,bpm,per);
- const r=buildABC(quant,bpm,$('meter').value,$('staff').value,per);
+ const key0=findKey(quant);chordEv=poly?chordEvents(quant,key0.fifths):[];tmap={t0:notes.length?Math.min(...notes.map(o=>o.t)):0,g:60/bpm/per};
+ const r=buildABC(quant,bpm,$('meter').value,$('staff').value,per,chordEv);
  abcText=r.abc;$('abc').value=abcText;render(abcText);
  const lo=notes.length?nameOf(Math.min(...notes.map(o=>o.m))):'–',hi=notes.length?nameOf(Math.max(...notes.map(o=>o.m))):'–';
  $('meta').innerHTML='';
  [['Notes',notes.length],['Key',r.key.label],['Tempo',bpm+' BPM'],['Range',lo+' to '+hi]].forEach(([k,v])=>{const s=document.createElement('span');s.textContent=k+' ';const b=document.createElement('b');b.textContent=v;s.append(b);$('meta').append(s)});
  if(!notes.length)$('status').textContent='No clear notes found. Try playing louder or raising the sensitivity.';
- drawTrack();
+ drawTrack();scrollRoll();
 }
 
-/* ---------- pitch track picture ---------- */
-const cv=$('track');let live=[];
+/* ---------- piano roll ---------- */
+const cv=$('track'),wrap=$('rollwrap'),strip=$('chordstrip');let live=[],chordEv=[],tmap={t0:0,g:0.15},ph=null,lastRange=null;
+const ROW=7,KW=54,LO=21,HI=108,isBlack=m=>[1,3,6,8,10].includes(((m%12)+12)%12);
+function rollTime(){let dur=1;if(live.length)dur=Math.max(8,live[live.length-1][0]);else if(audio16)dur=Math.max(1,audio16.length/SR);return dur}
 function drawTrack(){
- const dpr=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*dpr;cv.height=h*dpr;
+ const dpr=devicePixelRatio||1,w=cv.clientWidth,h=(HI-LO+1)*ROW;cv.style.height=h+'px';cv.width=w*dpr;cv.height=h*dpr;
  const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,w,h);
- let pts=[],dur=1,ns=[];
- if(live.length){pts=live;dur=Math.max(8,live[live.length-1][0]);}
- else if(audio16){dur=Math.max(1,audio16.length/SR);ns=notes;if(frames&&$('mode').value==='mono')for(let i=0;i<frames.n;i++)if(frames.f[i]>50&&frames.ap[i]<0.35)pts.push([i*HOP/SR,midiOf(frames.f[i])])}
- pts=pts.filter(p=>p[1]===p[1]);const ms=pts.map(p=>p[1]).concat(ns.map(o=>o.m));
- let lo=ms.length?Math.min(...ms)-3:48,hi=ms.length?Math.max(...ms)+3:84;if(hi-lo<14){const c=(hi+lo)/2;lo=c-7;hi=c+7}
- const X=t=>8+(w-16)*t/dur,Y=m=>h-10-(h-20)*(m-lo)/(hi-lo);
- g.strokeStyle='#2c313b';g.lineWidth=1;g.fillStyle='#6f7684';g.font='12px Inter,sans-serif';
- for(let m=Math.ceil(lo);m<=hi;m++)if(m%12===0){g.beginPath();g.moveTo(0,Y(m));g.lineTo(w,Y(m));g.stroke();g.fillText(nameOf(m),w-34,Y(m)-3)}
- g.fillStyle='#e0283f';
- for(const o of ns){g.fillRect(X(o.t),Y(o.m)-4,Math.max(3,X(o.end)-X(o.t)),8)}
- g.fillStyle=ns.length?'#f2c14e99':'#f2c14e';
- for(const [t,m] of pts)if(m>=lo&&m<=hi)g.fillRect(X(t)-1,Y(m)-1,2.2,2.2);
+ const dur=rollTime(),X=t=>KW+6+(w-KW-12)*t/dur,Y=m=>(HI-m)*ROW;
+ let pts=[],ns=[];
+ if(live.length)pts=live.filter(p=>p[1]===p[1]);
+ else if(audio16){ns=notes;if(frames&&$('mode').value==='mono')for(let i=0;i<frames.n;i++)if(frames.f[i]>50&&frames.ap[i]<0.35)pts.push([i*HOP/SR,midiOf(frames.f[i])])}
+ // active keys
+ const act=new Set();let headX=null;
+ if(ph){const now=ph.now();headX=X(now.t);now.keys.forEach(k=>act.add(k))}
+ else if(live.length){const l=live[live.length-1];if(l[1]===l[1])act.add(Math.round(l[1]))}
+ // lanes
+ for(let m=LO;m<=HI;m++){g.fillStyle=isBlack(m)?'#1a1d24':'#232731';g.fillRect(KW,Y(m),w-KW,ROW);if(m%12===0){g.fillStyle='#363b47';g.fillRect(KW,Y(m)+ROW-1,w-KW,1)}}
+ // notes: gold when part of a chord
+ for(const o of ns){const n=ns.filter(p=>Math.abs(p.t-o.t)<0.04).length;g.fillStyle=act.has(o.m)&&ph&&o.t<=ph.now().t&&o.end>ph.now().t?'#ffffff':n>=3?'#f2c14e':'#e0283f';
+  const x=X(o.t);g.fillRect(x,Y(o.m)+1,Math.max(3,X(o.end)-x),ROW-2)}
+ g.fillStyle='#f2c14e';for(const [t,m] of pts){const y=Y(Math.round(m));g.fillRect(X(t)-1,y+ROW/2-1.5,2.5,3)}
+ // keyboard
+ for(let m=LO;m<=HI;m++){if(isBlack(m))continue;g.fillStyle=act.has(m)?'#ff9aa6':'#eef0f3';g.fillRect(0,Y(m),KW,ROW)}
+ for(let m=LO;m<=HI;m++){const pc=m%12;if(!isBlack(m)&&(pc===0||pc===5)){g.fillStyle='#9aa0ab';g.fillRect(0,Y(m)+ROW-1,KW,1)}}
+ for(let m=LO;m<=HI;m++){if(!isBlack(m))continue;g.fillStyle='#9aa0ab';g.fillRect(0,Y(m)+ROW/2-0.5,KW,1);g.fillStyle=act.has(m)?'#e0283f':'#15171c';g.fillRect(0,Y(m),KW*0.62,ROW)}
+ g.fillStyle='#5b6170';g.font='600 10px Inter,sans-serif';g.textBaseline='middle';
+ for(let m=LO;m<=HI;m++)if(m%12===0)g.fillText('C'+(m/12-1),KW-20,Y(m)+ROW/2);
+ g.fillStyle='#3a3f4a';g.fillRect(KW,0,1,h);
+ if(headX!==null){g.fillStyle='#ffffff';g.fillRect(headX,0,2,h)}
+ // chord names
+ strip.textContent='';
+ if(!live.length)for(const c of chordEv){const sp=document.createElement('span');sp.textContent=c.name;sp.style.left=(X(tmap.t0+c.s*tmap.g)/w*100)+'%';strip.append(sp)}
 }
-const ro=new ResizeObserver(drawTrack);ro.observe(cv);
+function scrollRoll(){
+ const ms=(live.length?live.filter(p=>p[1]===p[1]).map(p=>p[1]):notes.map(o=>o.m));if(!ms.length)return;
+ const mid=(Math.min(...ms)+Math.max(...ms))/2;wrap.scrollTop=Math.max(0,(HI-mid)*ROW-wrap.clientHeight/2);
+}
+const ro=new ResizeObserver(()=>drawTrack());ro.observe(cv);
+function startHead(kind,base,g){
+ const ac=getCtx(),c0=ac.currentTime+(kind==='sheet'?0.1:0);
+ ph={now:()=>{const el=ac.currentTime-c0;
+  if(kind==='rec'){const t=el;return{t,keys:notes.filter(o=>o.t<=t&&o.end>t).map(o=>o.m)}}
+  const sl=el/g;return{t:tmap.t0+sl*tmap.g,keys:quant.filter(o=>o.s<=sl&&(o.st?o.s+Math.max(0.5,(o.e-o.s)*0.4):o.e)>sl).map(o=>o.m)}}};
+ const loop=()=>{if(!ph)return drawTrack();drawTrack();requestAnimationFrame(loop)};requestAnimationFrame(loop);
+}
+
 
 /* ---------- audio in ---------- */
 async function to16k(buf){
@@ -889,7 +940,7 @@ async function startRec(){
   if(d.length>=need){for(let i=0;i<W+TMAX;i++){let s=0;for(let k=0;k<step;k++)s+=d[d.length-need+i*step+k];lb[i]=s/step}
    const r=yin(lb,0,srL),t=ac.currentTime-t0;
    floor=r.rms<floor?r.rms*0.3+floor*0.7:floor*1.002;
-   if(r.f>50&&r.ap<0.2&&r.rms>Math.max(0.008,floor*4)){const m=midiOf(r.f),rm=Math.round(m);$('note').textContent=nameOf(rm);const c=Math.round((m-rm)*100);$('cents').textContent=(c>0?'+':'')+c+' cents';live.push([t,m])}
+   if(r.f>50&&r.ap<0.2&&r.rms>Math.max(0.008,floor*4)){const m=midiOf(r.f),rm=Math.round(m);$('note').textContent=nameOf(rm);const c=Math.round((m-rm)*100);$('cents').textContent=(c>0?'+':'')+c+' cents';live.push([t,m]);if(live.length%15===1)scrollRoll()}
    else{$('cents').textContent='Listening…';live.push([t,NaN])}
    drawTrack();
   }
@@ -920,7 +971,7 @@ $('mode').addEventListener('change',async()=>{await analyseFor($('mode').value);
 $('abc').addEventListener('input',()=>{abcText=$('abc').value;render(abcText)});
 
 let playing=null;
-function stopPlay(){if(playing){playing.forEach(n=>{try{n.stop()}catch(e){}});playing=null;$('play').textContent='Play sheet';$('playrec').textContent='Play recording';return true}return false}
+function stopPlay(){if(playing){ph=null;playing.forEach(n=>{try{n.stop()}catch(e){}});playing=null;$('play').textContent='Play sheet';$('playrec').textContent='Play recording';return true}return false}
 $('play').addEventListener('click',()=>{
  if(stopPlay())return;if(!quant||!quant.length)return;
  const ac=getCtx(),bpm=+$('bpm').value||100,g=60/bpm/+$('grid').value,t0=ac.currentTime+0.1;playing=[];
@@ -931,13 +982,13 @@ $('play').addEventListener('click',()=>{
   os.connect(gn);gn.connect(ac.destination);os.start(s);os.stop(e+0.06);playing.push(os);
  }
  const last=playing[playing.length-1];last.onended=()=>{if(playing&&playing.includes(last))stopPlay()};
- $('play').textContent='Stop';
+ $('play').textContent='Stop';startHead('sheet',0,g);
 });
 $('playrec').addEventListener('click',()=>{
  if(stopPlay())return;if(!audio16)return;
  const ac=getCtx(),b=ac.createBuffer(1,audio16.length,SR);b.getChannelData(0).set(audio16);
  const s=ac.createBufferSource();s.buffer=b;s.connect(ac.destination);s.start();playing=[s];s.onended=()=>{if(playing&&playing[0]===s)stopPlay()};
- $('playrec').textContent='Stop';
+ $('playrec').textContent='Stop';startHead('rec');
 });
 $('copy').addEventListener('click',async()=>{
  try{await navigator.clipboard.writeText($('abc').value);$('copy').textContent='Copied'}catch(e){$('copy').textContent='Copy failed'}
