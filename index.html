@@ -816,7 +816,13 @@ function polyNotes(out,sens){
   lastBy[n.pitchMidi]=n}
  ev=ev.filter(n=>!drop.has(n));
  const mx=Math.max(0,...ev.map(n=>n.amplitude)),cut=mx*(0.45+0.25*(1-sens));
- const ns=ev.filter(n=>n.amplitude>=cut&&n.durationSeconds>=0.05).map(n=>({t:n.startTimeSeconds,end:n.startTimeSeconds+n.durationSeconds,m:n.pitchMidi})).sort((a,b)=>a.t-b.t||a.m-b.m);
+ // quieter notes are kept when they sound with a strong note and are not just its overtone
+ const strong=ev.filter(n=>n.amplitude>=cut),HARM=[12,19,24,28,31];
+ const keep=new Set(strong);
+ for(const n of ev){if(keep.has(n)||n.amplitude<mx*0.25)continue;
+  const mates=strong.filter(o=>Math.abs(o.startTimeSeconds-n.startTimeSeconds)<0.06);
+  if(mates.length&&!mates.some(o=>HARM.includes(n.pitchMidi-o.pitchMidi))&&n.amplitude>=0.55*Math.max(...mates.map(o=>o.amplitude)))keep.add(n)}
+ const ns=ev.filter(n=>keep.has(n)&&n.durationSeconds>=0.05).map(n=>({t:n.startTimeSeconds,end:n.startTimeSeconds+n.durationSeconds,m:n.pitchMidi})).sort((a,b)=>a.t-b.t||a.m-b.m);
  // notes struck together rarely start on the exact same frame: line them up
  let c0=-1;for(const n of ns){if(c0<0||n.t-c0>0.035)c0=n.t;else n.t=c0}
  return ns;
@@ -859,13 +865,14 @@ function drawTrack(){
  // active keys
  const act=new Set();let headX=null;
  if(ph){const now=ph.now();headX=X(now.t);now.keys.forEach(k=>act.add(k))}
- else if(live.length){const l=live[live.length-1];if(l[1]===l[1])act.add(Math.round(l[1]))}
+ else if(live.length){const tl=live[live.length-1][0],lp=livePoly[livePoly.length-1];if(lp&&tl-lp[0]<1.2)lp[1].forEach(k=>act.add(k));else{const l=live[live.length-1];if(l[1]===l[1])act.add(Math.round(l[1]))}}
  // lanes
  for(let m=LO;m<=HI;m++){g.fillStyle=isBlack(m)?'#1a1d24':'#232731';g.fillRect(KW,Y(m),w-KW,ROW);if(m%12===0){g.fillStyle='#363b47';g.fillRect(KW,Y(m)+ROW-1,w-KW,1)}}
  // notes: gold when part of a chord
  for(const o of ns){const n=ns.filter(p=>Math.abs(p.t-o.t)<0.04).length;g.fillStyle=act.has(o.m)&&ph&&o.t<=ph.now().t&&o.end>ph.now().t?'#ffffff':n>=3?'#f2c14e':'#e0283f';
   const x=X(o.t);g.fillRect(x,Y(o.m)+1,Math.max(3,X(o.end)-x),ROW-2)}
  g.fillStyle='#f2c14e';for(const [t,m] of pts){const y=Y(Math.round(m));g.fillRect(X(t)-1,y+ROW/2-1.5,2.5,3)}
+ if(live.length)for(const [t,ms] of livePoly)for(const m of ms){g.fillStyle=ms.length>=3?'#f2c14e':'#e0283f';g.fillRect(X(Math.max(0,t-0.7)),Y(m)+1,Math.max(3,X(t)-X(Math.max(0,t-0.7))),ROW-2)}
  // keyboard
  for(let m=LO;m<=HI;m++){if(isBlack(m))continue;g.fillStyle=act.has(m)?'#ff9aa6':'#eef0f3';g.fillRect(0,Y(m),KW,ROW)}
  for(let m=LO;m<=HI;m++){const pc=m%12;if(!isBlack(m)&&(pc===0||pc===5)){g.fillStyle='#9aa0ab';g.fillRect(0,Y(m)+ROW-1,KW,1)}}
@@ -924,6 +931,30 @@ const onFile=async e=>{
 $('file').addEventListener('change',onFile);$('cap').addEventListener('change',onFile);
 
 let rec=null;
+let polyAt=-9,livePoly=[];
+// every 0.7 s, run the chord model on the last 2 seconds so all the notes of a chord show while you play
+async function livePolyStep(m){
+ const r=rec;if(!r||r.busy)return;r.busy=true;
+ try{
+  const want=Math.floor(r.rate*2),buf=new Float32Array(want);let o=want;
+  for(let i=r.chunks.length-1;i>=0&&o>0;i--){const c=r.chunks[i],n=Math.min(o,c.length);buf.set(c.subarray(c.length-n),o-n);o-=n}
+  const ratio=r.rate/22050,len=Math.floor(want/ratio),x=new Float32Array(len);
+  for(let i=0;i<len;i++){const p=i*ratio,k=Math.floor(p),f=p-k;x[i]=buf[k]*(1-f)+(buf[k+1]||0)*f}
+  const tNow=r.ac.currentTime-r.t0,fr=[],on=[],co=[];
+  await m.evaluateModel(x,(a,b,c)=>{fr.push(...a);on.push(...b);co.push(...c)},()=>{});
+  if(!rec)return;
+  const L=BasicPitchLib,ev=L.noteFramesToTime(L.outputToNotesPoly(fr,on,0.4,0.28,4)),win=len/22050;
+  const mx=Math.max(0,...ev.map(n=>n.amplitude));
+  const amp={};ev.filter(n=>n.startTimeSeconds+n.durationSeconds>win-0.35&&n.amplitude>=mx*0.45).forEach(n=>{amp[n.pitchMidi]=Math.max(amp[n.pitchMidi]||0,n.amplitude)});
+  const all=Object.keys(amp).map(Number).sort((a,b)=>a-b);
+  // drop faint overtones of lower notes
+  const ms=all.filter(p=>!all.some(q=>[12,19,24,28,31].includes(p-q)&&amp[p]<0.7*amp[q]));
+  if(!ms.length){$('note').textContent='–';$('cents').textContent='Listening…'}
+  if(ms.length){polyAt=tNow;livePoly.push([tNow,ms]);
+   $('note').textContent=ms.length>=3?(chordName(ms,0)||nameOf(ms[0])):ms.map(nameOf).join(' ');
+   $('cents').textContent=ms.length>1?ms.map(nameOf).join(' · '):''}
+ }catch(e){}finally{r.busy=false}
+}
 async function startRec(){
  const ac=getCtx();
  let stream;
@@ -933,26 +964,28 @@ async function startRec(){
  $('msg').classList.remove('show');
  const src0=ac.createMediaStreamSource(stream),src=ac.createBiquadFilter();src.type='highpass';src.frequency.value=60;src0.connect(src);const sp=ac.createScriptProcessor(4096,1,1),mute=ac.createGain();mute.gain.value=0;
  const chunks=[],step=Math.max(1,Math.round(ac.sampleRate/SR)),srL=ac.sampleRate/step,t0=ac.currentTime;
- const lb=new Float32Array(W+TMAX+8);let floor=0.003;
+ const lb=new Float32Array(W+TMAX+8);let floor=0.003;polyAt=-9;livePoly=[];
+ if($('mode').value==='poly'){getModel().then(m=>{if(rec){rec.poly=true;rec.timer=setInterval(()=>livePolyStep(m),700)}$('status').textContent='Recording. Play, then press Stop.'}).catch(()=>{})}
  sp.onaudioprocess=ev=>{
   const d=ev.inputBuffer.getChannelData(0);chunks.push(new Float32Array(d));
   const need=(W+TMAX)*step;
   if(d.length>=need){for(let i=0;i<W+TMAX;i++){let s=0;for(let k=0;k<step;k++)s+=d[d.length-need+i*step+k];lb[i]=s/step}
    const r=yin(lb,0,srL),t=ac.currentTime-t0;
    floor=r.rms<floor?r.rms*0.3+floor*0.7:floor*1.002;
-   if(r.f>50&&r.ap<0.2&&r.rms>Math.max(0.008,floor*4)){const m=midiOf(r.f),rm=Math.round(m);$('note').textContent=nameOf(rm);const c=Math.round((m-rm)*100);$('cents').textContent=(c>0?'+':'')+c+' cents';live.push([t,m]);if(live.length%15===1)scrollRoll()}
-   else{$('cents').textContent='Listening…';live.push([t,NaN])}
+   const showY=!(rec&&rec.poly);
+   if(r.f>50&&r.ap<0.2&&r.rms>Math.max(0.008,floor*4)){const m=midiOf(r.f),rm=Math.round(m);if(showY){$('note').textContent=nameOf(rm);const c=Math.round((m-rm)*100);$('cents').textContent=(c>0?'+':'')+c+' cents'}if(showY)live.push([t,m]);else live.push([t,NaN]);if(live.length%15===1)scrollRoll()}
+   else{if(showY)$('cents').textContent='Listening…';live.push([t,NaN])}
    drawTrack();
   }
  };
  src.connect(sp);sp.connect(mute);mute.connect(ac.destination);
- rec={stream,sp,src:src0,chunks,rate:ac.sampleRate,t0};
+ rec={stream,sp,src:src0,chunks,rate:ac.sampleRate,t0,ac,busy:false};
  $('rec').classList.add('on');$('rec').textContent='Stop';$('rec').setAttribute('aria-label','Stop recording');
  $('status').textContent='Recording. Play your melody, then press Stop.';
  live=[];drawTrack();
 }
 async function stopRec(){
- const r=rec;rec=null;r.sp.disconnect();r.src.disconnect();r.stream.getTracks().forEach(t=>t.stop());
+ const r=rec;rec=null;clearInterval(r.timer);r.sp.disconnect();r.src.disconnect();r.stream.getTracks().forEach(t=>t.stop());
  $('rec').classList.remove('on');$('rec').textContent='Record';$('rec').setAttribute('aria-label','Start recording');
  $('note').textContent='–';$('cents').textContent='Waiting for sound';
  const len=r.chunks.reduce((s,c)=>s+c.length,0);if(len<r.rate*0.5){$('status').textContent='That was too short. Try again.';live=[];drawTrack();return}
