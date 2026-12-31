@@ -221,7 +221,7 @@ footer{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);display
   </div>
   <footer>
    <p class="sample">Instrument sounds come from the FluidR3 GM SoundFont, licensed CC BY 3.0, via the midi-js-soundfonts project. Notes are found with Spotify's Basic Pitch model, and other sounds are recognised with Google's YAMNet model, both Apache 2.0.</p>
-   <p class="sample" id="ver">Version 17</p>
+   <p class="sample" id="ver">Version 18</p>
   </footer>
  </div>
 </main>
@@ -643,7 +643,7 @@ window.BasicPitchLib=BP;
 <script>
 {
 const TF_URL=window.TF_URL||"https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js",MODEL_URL=window.MODEL_URL||"model/model.json";
-const SR=16000,HOP=200,W=768,TMAX=300,TMIN=4;
+const SR=16000,HOP=200,W=768,TMAX=420,TMIN=4;
 const $=id=>document.getElementById(id);
 const NAMES=['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
 let gridT0=null,clickTimes=null,fixedNotes=null,abcEdited=false,vis=null,timer=null,qShown=[];
@@ -1283,14 +1283,31 @@ function refinePitch(x,sr,f){
  return sr/(den>0?best+0.5*(a-c)/den:best);
 }
 let pHist=[];
+let curN=-1,candN=-1,candK=0;
 function showPitch(f){
- const m=midiOf(f),rm=Math.round(m);
+ const m=midiOf(f);let rm=Math.round(m);
+ // steady naming: stay on the current note through small drifts, and only switch once the new note holds
+ if(curN>=0&&Math.abs(m-curN)<0.75)rm=curN;
+ else if(curN>=0){if(rm===candN)candK++;else{candN=rm;candK=1}
+  if(candK<(Math.abs(rm-curN)%12===0?3:2)){const c0=(m-curN)*100;$('cents').textContent=(c0>=0?'+':'−')+Math.abs(c0).toFixed(1)+' cents · '+f.toFixed(2)+' Hz';return}}
+ if(rm!==curN){curN=rm;candK=0;candN=-1}
  if(pHist.length&&pHist[pHist.length-1][0]!==rm)pHist=[];
  pHist.push([rm,m]);pHist=pHist.slice(-5);
  const c=(median(pHist.map(p=>p[1]))-rm)*100;
  $('note').textContent=nameOf(rm);
  $('cents').textContent=(c>=0?'+':'−')+Math.abs(c).toFixed(1)+' cents · '+(440*2**((rm+c/100-69)/12)).toFixed(2)+' Hz';
  const mt=$('tmeter');mt.classList.add('on');mt.classList.toggle('ok',Math.abs(c)<2);mt.querySelector('i').style.left=(50+Math.max(-50,Math.min(50,c)))+'%';
+}
+// what is sounding right now, from the model's view of the last moments of audio
+function liveChord(fr,on){
+ // average the note activations over the last ~0.1 s
+ const N=fr.length,av=new Array(88).fill(0);let cnt=0;
+ for(let k=Math.max(0,N-6);k<N-2;k++){cnt++;for(let b=0;b<88;b++)av[b]+=fr[k][b]}
+ const amp={};if(cnt){const mx=Math.max(...av)/cnt;for(let b=0;b<88;b++){const v=av[b]/cnt;if(v>=0.25&&v>=mx*0.2)amp[b+21]=v}}
+ const all=Object.keys(amp).map(Number).sort((a,b)=>a-b);
+ // drop faint overtones of lower notes
+ let ms=all.filter(p=>!all.some(q=>[12,19,24,28,31].includes(p-q)&&amp[p]<0.5*amp[q]));
+ const avg=av.map(v=>cnt?v/cnt:0);return snapChord(avg,ms);
 }
 // every 0.7 s, run the chord model on the last 2 seconds so all the notes of a chord show while you play
 async function livePolyStep(m){
@@ -1303,14 +1320,7 @@ async function livePolyStep(m){
   const tNow=r.ac.currentTime-r.t0,fr=[],on=[],co=[];
   await m.evaluateModel(x,(a,b,c)=>{fr.push(...a);on.push(...b);co.push(...c)},()=>{});
   if(!rec)return;
-  // what is sounding right now: average the model's note activations over the last ~0.1 s
-  const N=fr.length,av=new Array(88).fill(0);let cnt=0;
-  for(let k=Math.max(0,N-11);k<N-2;k++){cnt++;for(let b=0;b<88;b++)av[b]+=fr[k][b]}
-  const amp={};if(cnt){const mx=Math.max(...av)/cnt;for(let b=0;b<88;b++){const v=av[b]/cnt;if(v>=0.3&&v>=mx*0.35)amp[b+21]=v}}
-  const all=Object.keys(amp).map(Number).sort((a,b)=>a-b);
-  // drop faint overtones of lower notes
-  let ms=all.filter(p=>!all.some(q=>[12,19,24,28,31].includes(p-q)&&amp[p]<0.7*amp[q]));
-  const avg=av.map(v=>cnt?v/cnt:0),sn=snapChord(avg,ms);ms=sn.ms;
+  const sn=liveChord(fr,on),ms=sn.ms;
   if(ms.length){polyAt=tNow;livePoly.push([tNow,ms])}
   if(ms.length>=2){r.chordAt=tNow;$('tmeter').classList.remove('on');
    $('note').textContent=sn.name||chordName(ms,0)||ms.map(nameOf).join(' ');
@@ -1337,19 +1347,23 @@ async function startRec(){
  catch(err){
   const m=$('msg');m.textContent='The microphone is blocked in this view. Allow microphone access for this site in your browser settings, then try again. You can also use Record with phone or Upload a recording.';m.classList.add('show');return}
  $('msg').classList.remove('show');
- const src0=ac.createMediaStreamSource(stream),src=ac.createBiquadFilter();src.type='highpass';src.frequency.value=60;src0.connect(src);const sp=ac.createScriptProcessor(4096,1,1),mute=ac.createGain();mute.gain.value=0;
+ const src0=ac.createMediaStreamSource(stream),src=ac.createBiquadFilter();src.type='highpass';src.frequency.value=60;src0.connect(src);const sp=ac.createScriptProcessor(1024,1,1),mute=ac.createGain();mute.gain.value=0;
  const chunks=[],step=Math.max(1,Math.round(ac.sampleRate/SR)),srL=ac.sampleRate/step,t0=ac.currentTime;
- const lb=new Float32Array(W+TMAX+8);let floor=0.003;polyAt=-9;livePoly=[];
+ const lb=new Float32Array(W+TMAX+8);let floor=0.003,lastM=-1;
+ const need=(W+TMAX)*step,hist=new Float32Array(Math.max(need,4096));polyAt=-9;livePoly=[];
  {getModel().then(m=>{if(rec){rec.poly=true;rec.timer=setInterval(()=>livePolyStep(m),350)}$('status').textContent='Recording. Play, then press Stop.'}).catch(()=>{})}
  sp.onaudioprocess=ev=>{
   const d=ev.inputBuffer.getChannelData(0);chunks.push(new Float32Array(d));
-  const need=(W+TMAX)*step;
-  if(d.length>=need){for(let i=0;i<W+TMAX;i++){let s=0;for(let k=0;k<step;k++)s+=d[d.length-need+i*step+k];lb[i]=s/step}
+  // keep the last few thousand samples so every short block can be read with a full window
+  hist.copyWithin(0,d.length);hist.set(d,hist.length-d.length);
+  {const H=hist.length;for(let i=0;i<W+TMAX;i++){let s=0;for(let k=0;k<step;k++)s+=hist[H-need+i*step+k];lb[i]=s/step}
    const r=yin(lb,0,srL),t=ac.currentTime-t0;
    floor=r.rms<floor?r.rms*0.3+floor*0.7:floor*1.002;
    const showY=!(rec&&rec.poly)||t-(rec.chordAt||-9)>0.8;
-   if(r.f>50&&r.ap<0.2&&r.rms>Math.max(0.008,floor*4)){const ff=refinePitch(d,ac.sampleRate,r.f),m=midiOf(ff);if(showY)showPitch(ff);if(showY)live.push([t,m]);else live.push([t,NaN]);if(live.length%15===1)scrollRoll()}
-   else{pHist=[];$('tmeter').classList.remove('on');if(showY){$('cents').textContent='Listening…'}live.push([t,NaN])}
+   // a held note may wobble a little more than a new one before it counts as unclear
+   const apOK=r.ap<0.25||lastM>=0&&r.ap<0.35&&Math.abs(midiOf(r.f)-lastM)<0.6;
+   if(r.f>36&&apOK&&r.rms>Math.max(0.003,floor*4)){const ff=refinePitch(hist.subarray(hist.length-Math.min(hist.length,2048+Math.ceil(1.03*ac.sampleRate/r.f)+4)),ac.sampleRate,r.f),m=midiOf(ff);lastM=m;if(showY)showPitch(ff);if(showY)live.push([t,m]);else live.push([t,NaN]);if(live.length%15===1)scrollRoll()}
+   else{lastM=-1;curN=-1;pHist=[];$('tmeter').classList.remove('on');if(showY){$('cents').textContent='Listening…'}live.push([t,NaN])}
    drawTrack();
   }
  };
